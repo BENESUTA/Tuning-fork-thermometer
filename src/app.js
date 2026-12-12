@@ -45,13 +45,21 @@ const mdhm = ms => { const d = new Date(ms); return (d.getMonth() + 1) + '/' + d
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // ---------- forks (profiles) and their calibration ----------
-const MAT = { steel: { a: -100, sa: 25, sb: 0.3 }, al: { a: -200, sa: 60, sb: 0.6 } };
+// Temperature coefficient of frequency ≈ ½·(coefficient of Young's modulus + thermal expansion), in ppm/K, with the prior widths used in the fit.
+// steel: carbon steel, −0.01 %/K; ss304: austenitic 18-8 stainless, modulus −4.0…−4.8e-4/K, expansion 15–17 ppm/K;
+// ss420: martensitic stainless, modulus ≈ −2.6e-4/K, expansion 10.5 ppm/K; al: aluminium alloy (rough).
+const MAT = { steel: { a: -100, sa: 25, sb: 0.3 }, ss304: { a: -210, sa: 50, sb: 0.6 }, ss420: { a: -125, sa: 32, sb: 0.4 }, al: { a: -200, sa: 60, sb: 0.6 } };
 const newId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
-const defProfile = (name, f) => ({ id: newId(), name, fnom: f || 440, mat: 'steel', a: -100, mode: 'auto', pts: [], base: null, rz: [] });
+const defProfile = (name, f) => ({ id: newId(), name, auto: true, fnom: f || 440, mat: 'steel', a: -100, mode: 'auto', pts: [], base: null, rz: [] });
+// a name the page made up follows the frequency and material until the user types one
+const MATN = { ja: { steel: '鋼', ss304: 'ステンレス', ss420: 'ステンレス', al: 'アルミ', custom: '' }, en: { steel: 'steel', ss304: 'stainless', ss420: 'stainless', al: 'aluminium', custom: '' } };
+const autoName = p => { const base = Math.abs(p.fnom - 440) < 1e-9 ? 'A440' : p.fnom + ' Hz', m = MATN[LG][p.mat]; return m ? base + (LG === 'ja' ? '（' + m + '）' : ' (' + m + ')') : base; };
+const isAuto = p => p.auto === true || (p.auto !== false && (p.name === TX.ja.fork_default || p.name === TX.en.fork_default));
+const renameAuto = p => { if (isAuto(p)) { p.name = autoName(p); p.auto = true; } };
 function cleanProfile(p) {
   if (!p || typeof p !== 'object') return null;
-  const q = { id: typeof p.id === 'string' && p.id ? p.id.slice(0, 40) : newId(), name: String(p.name || 'Fork').slice(0, 40),
-    fnom: fin(p.fnom) && p.fnom >= 20 && p.fnom <= 20000 ? p.fnom : 440, mat: ['steel', 'al', 'custom'].includes(p.mat) ? p.mat : 'steel',
+  const q = { id: typeof p.id === 'string' && p.id ? p.id.slice(0, 40) : newId(), name: String(p.name || 'Fork').slice(0, 40), auto: typeof p.auto === 'boolean' ? p.auto : undefined,
+    fnom: fin(p.fnom) && p.fnom >= 20 && p.fnom <= 20000 ? p.fnom : 440, mat: ['steel', 'ss304', 'ss420', 'al', 'custom'].includes(p.mat) ? p.mat : 'steel',
     a: fin(p.a) && p.a !== 0 ? clamp(p.a, -5000, 5000) : -100, mode: ['auto', 'lin', 'quad'].includes(p.mode) ? p.mode : 'auto', pts: [], base: null, rz: Array.isArray(p.rz) ? p.rz.slice(-50) : [] };
   if (Array.isArray(p.pts)) for (const x of p.pts) if (x && fin(x.f) && x.f > 0 && fin(x.sf) && x.sf > 0 && fin(x.T) && fin(x.sT) && x.sT > 0) q.pts.push({ f: x.f, sf: x.sf, T: x.T, sT: x.sT, at: fin(x.at) ? x.at : 0, fs: fin(x.fs) ? x.fs : 0, n: fin(x.n) ? x.n : 1 });
   if (p.base && fin(p.base.f)) q.base = { f: p.base.f, at: fin(p.base.at) ? p.base.at : 0 };
@@ -85,7 +93,7 @@ const SET_IDS = ['s-range', 's-skip', 's-tmax', 's-fc', 's-sus', 'hist-range', '
 const remember = () => { const v = {}; for (const k of SET_IDS) { const el = $(k); v[k] = el.type === 'checkbox' ? el.checked : el.value; } LS.set('fth-set', v); };
 const S = () => ({ range: $('s-range').value, skip: +$('s-skip').value, Tmax: +$('s-tmax').value, fc2: +$('s-fc').value, sustain: $('s-sus').checked });
 const engOpts = () => { const s = S(), p = prof(); return { fnom: p.fnom, range: s.range === 'auto' ? 3 : +s.range, auto: s.range === 'auto', skip: s.skip, Tmax: s.Tmax, fc2: s.fc2, sustain: s.sustain }; };
-const G = () => ({ fn: prof().fnom, T: fin(+$('g-T').value) ? +$('g-T').value : 23, rate: +$('g-rate').value, every: +$('g-every').value, tau: +$('g-tau').value, snr: +$('g-snr').value, hum: +$('g-hum').value });
+const G = () => ({ fn: prof().fnom, a: prior(prof()).a, b: -0.002 * Math.abs(prior(prof()).a), T: fin(+$('g-T').value) ? +$('g-T').value : 23, rate: +$('g-rate').value, every: +$('g-every').value, tau: +$('g-tau').value, snr: +$('g-snr').value, hum: +$('g-hum').value });
 
 // ---------- audio ----------
 let E = null, FSr = 48000, mode = 'gen', running = false, gen = null, fileBuf = null, fileFS = 48000, filePos = 0, timer = null;
@@ -283,8 +291,8 @@ function renderProfiles() {
 function renderCal() {
   const p = prof(), m = model(), tb = $('c-tab').tBodies[0];
   let h;
-  if (m.nominal) h = t('cs_none', p.fnom, prior(p).a);
-  else if (m.n === 1) h = t('cs_one', p.pts[0].T.toFixed(2), prior(p).a);
+  if (m.nominal) h = t('cs_none', p.fnom, fx(prior(p).a, 0));
+  else if (m.n === 1) h = t('cs_one', p.pts[0].T.toFixed(2), fx(prior(p).a, 0));
   else {
     const Ts = p.pts.map(x => x.T), lo = Math.min(...Ts).toFixed(1), hi = Math.max(...Ts).toFixed(1), rms = Math.sqrt(m.res.reduce((a, b) => a + b * b, 0) / m.res.length);
     const sa = Math.sqrt(m.C[1][1]), d = clamp(dig(sa), 0, 3);
@@ -337,15 +345,15 @@ $('c-true').addEventListener('click', () => { if (gen && E) $('c-T').value = gen
 const profChanged = (fnomChanged) => {
   saveDB(); renderProfiles(); logDirty = histDirty = true;
   if (E) { pull(); E.set(engOpts()); }
-  if (fnomChanged && gen) gen.set({ fn: prof().fnom });
+  if (gen) { const g = G(); gen.set({ fn: g.fn, a: g.a, b: g.b }); } // the virtual fork follows the selected fork
 };
 $('p-sel').addEventListener('change', () => { if (E) pull(); DB.cur = $('p-sel').value; say($('c-msg'), null); profChanged(true); });
-$('p-name').addEventListener('input', () => { const p = prof(); p.name = $('p-name').value.slice(0, 40) || '-'; saveDB(); const o = $('p-sel').selectedOptions[0]; if (o) o.text = p.name + ' · ' + p.fnom + ' Hz'; sv($('cal-sub'), t('sub_cal', p.name, model().nominal ? t('cal_none') : t('cal_n', model().n))); });
-$('p-f').addEventListener('change', () => { const v = parseFloat($('p-f').value), p = prof(); if (fin(v) && v >= 40 && v <= 5000) { if (E) pull(); p.fnom = v; profChanged(true); } else $('p-f').value = p.fnom; });
-$('p-mat').addEventListener('change', () => { const p = prof(), v = $('p-mat').value; if (v === 'custom' && p.mat !== 'custom') p.a = MAT[p.mat] ? MAT[p.mat].a : p.a; p.mat = v; profChanged(false); });
+$('p-name').addEventListener('input', () => { const p = prof(); p.name = $('p-name').value.slice(0, 40) || '-'; p.auto = false; saveDB(); const o = $('p-sel').selectedOptions[0]; if (o) o.text = p.name + ' · ' + p.fnom + ' Hz'; sv($('cal-sub'), t('sub_cal', p.name, model().nominal ? t('cal_none') : t('cal_n', model().n))); });
+$('p-f').addEventListener('change', () => { const v = parseFloat($('p-f').value), p = prof(); if (fin(v) && v >= 40 && v <= 5000) { if (E) pull(); p.fnom = v; renameAuto(p); profChanged(true); } else $('p-f').value = p.fnom; });
+$('p-mat').addEventListener('change', () => { const p = prof(), v = $('p-mat').value; if (v === 'custom' && p.mat !== 'custom') p.a = MAT[p.mat] ? MAT[p.mat].a : p.a; p.mat = v; renameAuto(p); profChanged(false); });
 $('p-a').addEventListener('change', () => { const p = prof(), v = parseFloat($('p-a').value); if (p.mat === 'custom' && fin(v) && v !== 0) { p.a = clamp(v, -5000, 5000); profChanged(false); } else $('p-a').value = p.mat === 'custom' ? p.a : MAT[p.mat].a; });
 $('p-mode').addEventListener('change', () => { prof().mode = $('p-mode').value; profChanged(false); });
-$('p-new').addEventListener('click', () => { if (E) pull(); const p = defProfile(t('fork_name', DB.list.length + 1), 440); DB.list.push(p); DB.cur = p.id; profChanged(true); $('p-name').focus(); $('p-name').select(); });
+$('p-new').addEventListener('click', () => { if (E) pull(); const p = defProfile(t('fork_name', DB.list.length + 1), 440); p.auto = false; DB.list.push(p); DB.cur = p.id; profChanged(true); $('p-name').focus(); $('p-name').select(); });
 $('p-del').addEventListener('click', () => {
   sc($('p-msg'), 'msg warn');
   if (DB.list.length <= 1) { say($('p-msg'), 'p_last'); return; }
@@ -529,6 +537,7 @@ function applyLang() {
   document.querySelectorAll('[data-t]').forEach(el => { const k = el.dataset.t, v = LG === 'en' ? EN[k] : JA[k]; if (v != null && el.innerHTML !== v) el.innerHTML = v; });
   document.querySelectorAll('[data-ta]').forEach(el => { const k = el.dataset.ta, v = LG === 'en' ? EN[k] : JAA[k]; if (v != null) el.setAttribute('aria-label', v); });
   const lb = $('lang'); sv(lb, t('langBtn')); lb.setAttribute('lang', LG === 'ja' ? 'en' : 'ja');
+  for (const p of DB.list) if (p.auto === true) p.name = autoName(p);
   srcHead(); setGo(); resay(); renderProfiles(); logDirty = histDirty = true; if (mode === 'mic') listMics();
 }
 $('lang').addEventListener('click', () => { LG = LG === 'ja' ? 'en' : 'ja'; LS.set('fth-lang', LG); history.replaceState(null, '', '#' + LG); applyLang(); });

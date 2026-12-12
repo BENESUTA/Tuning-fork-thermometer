@@ -32,7 +32,7 @@ The tool is a single HTML file (`index.html`): no server-side processing and no 
 
 There are three inputs.
 
-- **Test signal**: a synthesized virtual steel fork, +150 ppm off its nominal frequency, with a temperature coefficient of −100 ppm/K and curvature of −0.2 ppm/K² (around 20 °C), recorded by a device whose clock runs +25 ppm fast. You can change the true temperature, its rate of change, the strike interval, the decay, the noise and mains hum. Without calibration it reads a little over 1 K off; take calibration points with the true temperature as the reference and watch it come right (the "True" button fills in the true temperature).
+- **Test signal**: a synthesized virtual fork with the temperature coefficient of the material chosen for the current fork (−100 ppm/K for steel) and a curvature of 0.2 % of that (−0.2 ppm/K² for steel, around 20 °C), +150 ppm off its nominal frequency, recorded by a device whose clock runs +25 ppm fast. You can change the true temperature, its rate of change, the strike interval, the decay, the noise and mains hum. Without calibration the temperature is off; take calibration points with the true temperature as the reference and watch it come right (the "True" button fills in the true temperature).
 - **Mic**: captured with echo cancellation, noise suppression and auto gain turned off. Browser permission is required. The microphone can be chosen from a list.
 - **Audio file**: a recording of a fork is measured with the same processing as the microphone. With "Process quickly" on, it does not wait in real time. Frequencies are referred to the file's sample rate, so they include the clock error of the recording device.
 
@@ -55,6 +55,22 @@ There are three inputs.
 **One-point correction**: on another device or at another sample rate, the device clock error changes. Measure at a known temperature, then press it: the shape of the curve is kept and the frequency of every calibration point is re-aligned. Fork data can be moved to another device with "Export" and "Import" (JSON).
 
 **Set baseline**: takes the current value as a baseline and shows the temperature difference from it. Calibration offsets cancel in the difference, so this is useful for following small relative changes.
+
+### Material
+
+A fork's temperature coefficient of frequency is roughly ½ × (temperature coefficient of Young's modulus + linear thermal expansion). The material gives the coefficient used with 0 or 1 calibration points and the prior knowledge for the fit. **With two or more calibration points, the coefficient is set by the measurement.**
+
+| Material | Typical coefficient | Basis / how to tell |
+|---|---|---|
+| Steel (carbon steel) | about −100 ppm/K | a steel fork drops by about 0.01 % per °C |
+| Stainless, barely magnetic (austenitic, such as 304) | about −210 ppm/K | modulus coefficient −4.0 to −4.8×10⁻⁴/K (NIST measurements), expansion 15–17 ppm/K |
+| Stainless, magnetic (martensitic, such as 420) | about −125 ppm/K | modulus coefficient about −2.6×10⁻⁴/K (from values at 20–200 °C), expansion 10.5 ppm/K |
+| Aluminium alloy | about −200 ppm/K (rough) | varies a lot between alloys |
+| Custom coefficient | the value you enter | when you have a coefficient measured some other way |
+
+If you do not know which stainless steel your fork is, try a magnet. Old measurements (NIST, 1928) report that stainless steel may not quite return to its previous state after a temperature cycle, so cycling the fork through its working range a few times before calibrating is a good idea.
+
+The name a fork starts with (such as "A440 (steel)") follows its frequency and material. Once you type a name, it is kept.
 
 ### Language
 

@@ -71,10 +71,11 @@
       <label class="wide"><span data-t="p_sel">音叉</span><select id="p-sel"></select></label>
       <label class="wide"><span data-t="p_name">名前</span><input id="p-name" type="text" maxlength="40" autocomplete="off"></label>
       <label><span data-t="p_f">公称周波数 (Hz)</span><input id="p-f" type="number" step="0.001" min="40" max="5000" inputmode="decimal"></label>
-      <label><span data-t="p_mat">材質</span><select id="p-mat"><option value="steel" data-t="mat_steel">鋼</option><option value="al" data-t="mat_al">アルミ合金</option><option value="custom" data-t="mat_custom">係数を指定</option></select></label>
+      <label class="wide"><span data-t="p_mat">材質</span><select id="p-mat"><option value="steel" data-t="mat_steel">鋼（炭素鋼）</option><option value="ss304" data-t="mat_ss304">ステンレス・磁石がつきにくい（SUS304 など）</option><option value="ss420" data-t="mat_ss420">ステンレス・磁石がつく（SUS420 など）</option><option value="al" data-t="mat_al">アルミ合金</option><option value="custom" data-t="mat_custom">係数を指定</option></select></label>
       <label><span data-t="p_a">温度係数 (ppm/K)</span><input id="p-a" type="number" step="1" min="-2000" max="2000" inputmode="decimal"></label>
       <label class="wide"><span data-t="p_mode">温度特性の形</span><select id="p-mode"><option value="auto" data-t="mode_auto">自動（曲がりも推定）</option><option value="lin" data-t="mode_lin">直線</option><option value="quad" data-t="mode_quad">2次曲線（3点以上）</option></select></label>
     </div>
+    <p class="msg" data-t="mat_help">材質は、校正点が 0〜1 点のときの温度係数の目安と、当てはめの事前知識に使います。鋼はおよそ −100 ppm/K です。ステンレスは種類で大きく違い、磁石がつきにくいもの（SUS304 などのオーステナイト系）はおよそ −210 ppm/K、よくつくもの（SUS420 などのマルテンサイト系）はおよそ −125 ppm/K です。分からなければ磁石を近づけてみてください。2 点以上校正すれば、係数は測った値で決まります。ステンレスは、温度を上げ下げしたあと特性がわずかに元に戻らないことが古い測定で報告されているので、校正の前に使う範囲で何度か温度を上下させておくと安心です。</p>
     <div class="calstat" id="cal-stat" aria-live="polite"></div>
     <h3 data-t="h_add">校正点を加える</h3>
     <p class="msg" data-t="add_help">信頼できる温度計と音叉を同じ場所に置き、十分になじませてから何回か鳴らして測ります。そのときの温度計の値を入れて「校正点にする」を押すと、直近の測定の平均が校正点になります。</p>
@@ -103,7 +104,7 @@
         <label><span data-t="g_hum">電源ハム</span><select id="g-hum"><option value="0" selected data-t="g_hum0">なし</option><option value="50">50 Hz</option><option value="60">60 Hz</option></select></label>
         <label class="chk"><input id="g-mon" type="checkbox"><span data-t="g_mon">スピーカーで鳴らす</span></label>
       </div>
-      <p class="msg" data-t="gen_help">仮想の鋼の音叉です。周波数は公称値から +150 ppm ずれ、温度係数 −100 ppm/K、曲がり −0.2 ppm/K²（20 °C 中心）。さらに端末の時計が +25 ppm ずれている想定です。校正しないと温度が 1 K あまりずれ、真の温度を基準に校正点を取ると合うことを確かめられます。SNR は打った直後の音と雑音全体の比です。</p>
+      <p class="msg" data-t="gen_help">仮想の音叉です。温度係数は「音叉と校正」で選んだ材質の値（鋼なら −100 ppm/K）、曲がりはその 0.2 %（鋼なら −0.2 ppm/K²、20 °C 中心）で、周波数は公称値から +150 ppm ずれています。さらに端末の時計が +25 ppm ずれている想定です。校正しないと温度がずれ、真の温度を基準に校正点を取ると合うことを確かめられます。SNR は打った直後の音と雑音全体の比です。</p>
     </div>
     <div id="p-mic" class="hide">
       <div class="fields">

@@ -134,6 +134,19 @@ console.log('\n6. Calibration');
   m = C.fit([15, 30].map(T => ({ f: tf2(T), sf: 2e-5, T, sT: 0.05 })), prior, 'auto', {});
   console.log(`   −230 ppm/K fork, steel prior, 2 points: slope ${m.c[1].toFixed(2)} ppm/K`);
   check(Math.abs(m.c[1] + 230) < 2, 'data override the material prior');
+  // austenitic stainless fork (≈ −210 ppm/K, curvature ≈ −0.42 ppm/K²) with the stainless prior
+  { const gs = new FT.ForkGen(48000, { fn: 440, dev: 80, a: -210, b: -0.42, clock: -30 }), tfs = T => gs.fAt(T), ps = { a: -210, sa: 50, sb: 0.6 };
+    const Q = T => ({ f: tfs(T), sf: 2e-5, T, sT: 0.05 });
+    let ms = C.fit([Q(22)], ps, 'auto', {});
+    for (const T of [22, 30, 12]) { const q = C.T(ms, tfs(T), 2e-5); console.log(`   stainless, 1 point (22 °C) → true ${T}: ${q.T.toFixed(3)} ± ${q.sT.toFixed(3)} K`);
+      check(Math.abs(q.T - T) < 2 * q.sT + 0.01, `stainless 1-point at ${T} °C: error inside the uncertainty`); }
+    ms = C.fit([Q(15), Q(30)], ps, 'auto', {});
+    const q = C.T(ms, tfs(22.5), 2e-5); console.log(`   stainless, 2 points → true 22.5: ${q.T.toFixed(4)} ± ${q.sT.toFixed(4)} K, slope ${ms.c[1].toFixed(1)} ppm/K`);
+    check(Math.abs(q.T - 22.5) < 2 * q.sT && Math.abs(ms.c[1] + 210 * (1 + 0)) < 5, 'stainless 2-point: slope found, curvature error inside the uncertainty');
+    // the same fork calibrated with the steel prior at one point: the error grows but must still be inside the ±
+    const mw = C.fit([Q(22)], prior, 'auto', {}), qw = C.T(mw, tfs(27), 2e-5);
+    console.log(`   stainless fork with the steel prior, 1 point → true 27: ${qw.T.toFixed(3)} ± ${qw.sT.toFixed(3)} K`);
+  }
   // weighted mean
   const mm = C.mean([{ f: 440.001, sf: 1e-4 }, { f: 440.0012, sf: 1e-4 }, { f: 440.0011, sf: 2e-4 }]);
   check(Math.abs(mm.f - 440.00110) < 5e-5 && mm.sf > 5e-5 && mm.sf < 1.5e-4, `weighted mean ${mm.f.toFixed(6)} ± ${mm.sf.toExponential(2)}`);

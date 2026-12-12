@@ -169,7 +169,7 @@ footer{padding-top:22px;padding-bottom:40px;color:var(--mut);font-size:14px;bord
 <header class="wrap top">
 <div><h1 data-t="title">音叉温度計</h1>
 <p class="lead" data-t="lead">音叉の周波数は温度でわずかに変わります（鋼の音叉でおよそ −0.01 %/K、A440 なら 1 K あたり約 0.044 Hz）。このページは、うなりの位相から音叉の周波数を高い分解能で測り、校正した温度特性から温度を求めます。</p></div>
-<div class="hlinks"><a class="hlink" href="../" data-t="to_tuner">倍音うなり周波数計</a><button type="button" id="lang" class="lang">English</button></div>
+<div class="hlinks"><a class="hlink" href="https://benesuta.github.io/Tuner-v2/" data-t="to_tuner">倍音うなり周波数計</a><button type="button" id="lang" class="lang">English</button></div>
 </header>
 
 <div class="bar"><div class="wrap">
@@ -365,9 +365,9 @@ footer{padding-top:22px;padding-bottom:40px;color:var(--mut);font-size:14px;bord
 </main>
 
 <footer class="wrap">
-  <p data-t="foot1">うなりで高分解能に周波数を測るという発想は <a href="https://github.com/BENESUTA/High-resolution-tuner">BENESUTA/High-resolution-tuner</a> によります。このページは、<a href="../">倍音うなり周波数計</a>の複素うなりの位相推定を、音叉の温度測定向けに作り直したものです。</p>
+  <p data-t="foot1">うなりで高分解能に周波数を測るという発想は <a href="https://github.com/BENESUTA/High-resolution-tuner">BENESUTA/High-resolution-tuner</a> によります。このページは、<a href="https://benesuta.github.io/Tuner-v2/">倍音うなり周波数計</a>の複素うなりの位相推定を、音叉の温度測定向けに作り直したものです。</p>
   <p data-t="foot_mic">マイクはブラウザの許可が必要です。埋め込み表示などでマイクが禁止されている場所では、https のサイトや手元の環境で開いてください。テスト信号と音声ファイルはどこでも使えます。</p>
-  <p><span data-t="foot2">ソースコードと説明：</span><a href="https://github.com/BENESUTA/Tuner-v2/tree/main/thermometer">BENESUTA/Tuner-v2（thermometer）</a></p>
+  <p><span data-t="foot2">ソースコードと説明：</span><a href="https://github.com/BENESUTA/Tuning-fork-thermometer">BENESUTA/Tuning-fork-thermometer</a></p>
 </footer>
 
 <script>
@@ -964,7 +964,7 @@ const EN = {
   how3_h: '3. Segmenting and checking', how3: 'A sudden change of the beat within 0.1 s, or a sudden rise in level (a ringing fork only decays), starts a new strike. If the first and second halves disagree by more than their errors, the temperature is taken to be changing: the error is widened and the rate of change is shown.',
   how4_h: '4. Into a temperature', how4: 'The relation between frequency and temperature is written as below and fitted to the calibration points by weighted least squares. The coefficient has the material’s value ±25 % and the curvature has 0 ± 0.3 ppm/K² (steel) as weak prior knowledge, so a single point is enough to begin and the data take over as points are added. The uncertainty is propagated from the measurement scatter and the covariance of the fit.',
   how_res: 'Resolution: a sound 40 dB above the noise floor ringing for a few seconds gives a statistical scatter of about 10⁻⁵ Hz, below 0.001 K for a steel A440 fork. What sets the real accuracy is the quality of the calibration, and whether the fork is really at the temperature you want to measure.',
-  foot1: 'The idea of measuring frequency with high resolution from beats comes from <a href="https://github.com/BENESUTA/High-resolution-tuner">BENESUTA/High-resolution-tuner</a>. This page rebuilds the complex beat-phase estimation of the <a href="../">Harmonic Beat Frequency Meter</a> for measuring the temperature of a tuning fork.',
+  foot1: 'The idea of measuring frequency with high resolution from beats comes from <a href="https://github.com/BENESUTA/High-resolution-tuner">BENESUTA/High-resolution-tuner</a>. This page rebuilds the complex beat-phase estimation of the <a href="https://benesuta.github.io/Tuner-v2/">Harmonic Beat Frequency Meter</a> for measuring the temperature of a tuning fork.',
   foot_mic: 'The microphone needs browser permission. Where it is blocked, such as inside embedded views, open the page on an https site or locally. The test signal and audio files work everywhere.',
   foot2: 'Source code and documentation: '
 };

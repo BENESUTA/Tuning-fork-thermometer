@@ -2,13 +2,13 @@
 
 [日本語](README.md) | English
 
-**Live page: <https://benesuta.github.io/Tuner-v2/thermometer/>**
+**Live page: <https://benesuta.github.io/Tuning-fork-thermometer/>**
 (published with this repository's GitHub Pages; open it in a browser and it works right away.)
 
 A tuning fork's frequency shifts slightly with temperature: about −0.01 %/K for a steel fork (roughly −90 to −120 ppm/K), or about 0.044 Hz per kelvin for an A440 fork.
 This tool turns that small effect around. It measures the fork's frequency with high resolution from the phase of a beat, and converts it into **the temperature of the fork** with a calibrated temperature curve.
 
-The frequency measurement is the complex beat-phase estimation of the [Harmonic Beat Frequency Meter](../README.en.md) in the same repository, rebuilt for measuring the temperature of a tuning fork.
+The frequency measurement is the complex beat-phase estimation of the [Harmonic Beat Frequency Meter (Tuner-v2)](https://github.com/BENESUTA/Tuner-v2), rebuilt for measuring the temperature of a tuning fork.
 The tool is a single HTML file (`index.html`): no server-side processing and no external libraries.
 
 ## Features
@@ -22,7 +22,7 @@ The tool is a single HTML file (`index.html`): no server-side processing and no 
 
 ## How to use
 
-1. Open the live page <https://benesuta.github.io/Tuner-v2/thermometer/>. Opening a local copy of `thermometer/index.html` also works.
+1. Open the live page <https://benesuta.github.io/Tuning-fork-thermometer/>. Opening a local copy of `index.html` also works.
 2. Under "Fork and calibration", set the fork's **nominal frequency** (e.g. 440 Hz) and **material**. Several forks can be registered.
 3. Choose "Mic" in the top bar, press "Start" and strike the fork.
    - Stand the fork in a holder or on a resonance box, or ring it on a table, close to the microphone, and **keep it still while it rings**.
@@ -110,8 +110,8 @@ The ± shown is 1σ (about 68 %). What is measured is the temperature of the for
 The measurement code (`src/dsp.js`) is plain JavaScript with no DOM, so it runs in Node.
 
 ```
-node thermometer/test/run.js          # everything (1–2 minutes)
-node thermometer/test/run.js quick    # fewer Monte Carlo runs
+node test/run.js          # everything (1–2 minutes)
+node test/run.js quick    # fewer Monte Carlo runs
 ```
 
 With synthesized fork sounds, the tests check that:
@@ -134,7 +134,7 @@ In a browser (headless Chrome), the flow from calibration to measurement with th
 | `src/app.js` | page logic |
 | `src/i18n.js` | English text and the text written by the script (the static Japanese text is in the HTML) |
 | `src/style.css`, `src/index.src.html`, `src/icons.html` | styles, page skeleton, icons |
-| `build.py` | `python3 thermometer/build.py` assembles `index.html` from `src/` |
+| `build.py` | `python3 build.py` assembles `index.html` from `src/` |
 | `test/run.js` | tests |
 
 ## Limitations

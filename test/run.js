@@ -1,6 +1,6 @@
 // Node tests for the fork thermometer engine and temperature model.
-//   node thermometer/test/run.js            (all)
-//   node thermometer/test/run.js quick      (fewer Monte Carlo runs)
+//   node test/run.js            (all)
+//   node test/run.js quick      (fewer Monte Carlo runs)
 'use strict';
 const FT = require('../src/dsp.js');
 const QUICK = process.argv.includes('quick');

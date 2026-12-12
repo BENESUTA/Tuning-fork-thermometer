@@ -2,13 +2,13 @@
 
 日本語 | [English](README.en.md)
 
-**公開ページ：<https://benesuta.github.io/Tuner-v2/thermometer/>**
+**公開ページ：<https://benesuta.github.io/Tuning-fork-thermometer/>**
 （このリポジトリの GitHub Pages で公開します。ブラウザで開けばすぐに使えます。）
 
 音叉の周波数は温度でわずかに変わります。鋼の音叉ではおよそ −0.01 %/K（−90〜−120 ppm/K 程度）で、A440 の音叉なら 1 K あたり約 0.044 Hz です。
 このツールは、その小さな変化を逆に利用します。うなりの位相から音叉の周波数を高い分解能で測り、校正した温度特性から**音叉の温度**を求めます。
 
-周波数の測り方は、同じリポジトリの[倍音うなり周波数計](../README.md)（複素うなりの位相推定）を、音叉の温度測定向けに作り直したものです。
+周波数の測り方は、[倍音うなり周波数計（Tuner-v2）](https://github.com/BENESUTA/Tuner-v2)の複素うなりの位相推定を、音叉の温度測定向けに作り直したものです。
 本体は HTML ファイル 1 つ（`index.html`）で動き、サーバー側の処理も外部ライブラリも必要ありません。
 
 ## 特徴
@@ -22,7 +22,7 @@
 
 ## 使い方
 
-1. 公開ページ <https://benesuta.github.io/Tuner-v2/thermometer/> を開きます。手元の `thermometer/index.html` をブラウザで開いても使えます。
+1. 公開ページ <https://benesuta.github.io/Tuning-fork-thermometer/> を開きます。手元の `index.html` をブラウザで開いても使えます。
 2. 「音叉と校正」で、音叉の**公称周波数**（例：440 Hz）と**材質**を設定します。複数の音叉を登録できます。
 3. 上部のバーで「マイク」を選んで「開始」を押し、音叉を鳴らします。
    - 音叉はスタンドや共鳴箱に立てるか机の上で鳴らし、マイクの近くで、**鳴っている間は動かさない**でください。
@@ -110,8 +110,8 @@
 測定部分（`src/dsp.js`）は DOM を使わない純粋な JavaScript で、Node でテストできます。
 
 ```
-node thermometer/test/run.js          # すべて（1〜2 分）
-node thermometer/test/run.js quick    # 回数を減らした版
+node test/run.js          # すべて（1〜2 分）
+node test/run.js quick    # 回数を減らした版
 ```
 
 合成した音叉の音で、次のことを確かめています。
@@ -134,7 +134,7 @@ node thermometer/test/run.js quick    # 回数を減らした版
 | `src/app.js` | 画面の処理 |
 | `src/i18n.js` | 英語の文言と、スクリプトが書く文言（日本語の静的な文言は HTML 側） |
 | `src/style.css`, `src/index.src.html`, `src/icons.html` | 見た目、ページの骨組み、アイコン |
-| `build.py` | `python3 thermometer/build.py` で `src/` から `index.html` を組み立てる |
+| `build.py` | `python3 build.py` で `src/` から `index.html` を組み立てる |
 | `test/run.js` | テスト |
 
 ## 制限

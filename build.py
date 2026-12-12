@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Assemble thermometer/index.html (one self-contained file) from thermometer/src.
+"""Assemble index.html (one self-contained file) from src/.
 
-    python3 thermometer/build.py
+    python3 build.py
 
 src/index.src.html holds the page with placeholders that are replaced by the other files:
   /*ICONS*/ src/icons.html   /*CSS*/ src/style.css   /*DSP*/ src/dsp.js   /*I18N*/ src/i18n.js   /*APP*/ src/app.js
@@ -30,7 +30,7 @@ def main():
         page = page.replace(key, text)
     out = HERE / 'index.html'
     out.write_text(page, encoding='utf-8')
-    print(f'wrote {out.relative_to(HERE.parent)} ({len(page.encode("utf-8")):,} bytes)')
+    print(f'wrote {out.name} ({len(page.encode("utf-8")):,} bytes)')
 
 
 if __name__ == '__main__':

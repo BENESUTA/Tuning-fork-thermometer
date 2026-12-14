@@ -45,6 +45,7 @@
         <div><dt data-t="k_snr">信号の強さ</dt><dd id="k-snr">-</dd></div>
         <div><dt data-t="k_drift">温度の変化</dt><dd id="k-drift">-</dd></div>
         <div><dt data-t="k_sens">感度</dt><dd id="k-sens">-</dd></div>
+        <div class="wide"><dt data-t="k_tone">近くの音</dt><dd id="k-tone">-</dd></div>
       </dl>
     </div>
     <div class="cmp">
@@ -102,15 +103,20 @@
         <label><span data-t="g_tau">減衰の時定数</span><select id="g-tau"><option value="2">2 s</option><option value="8" selected>8 s</option><option value="20">20 s</option></select></label>
         <label><span data-t="g_snr">雑音 SNR</span> <span class="val" id="g-snr-v">20 dB</span><input id="g-snr" type="range" min="-20" max="60" step="1" value="20" aria-describedby="g-snr-v"></label>
         <label><span data-t="g_hum">電源ハム</span><select id="g-hum"><option value="0" selected data-t="g_hum0">なし</option><option value="50">50 Hz</option><option value="60">60 Hz</option></select></label>
+        <label><span data-t="g_am">音量の揺れ</span><select id="g-am"><option value="0" selected data-t="g_am0">なし</option><option value="0.3,1">30 %・1 Hz</option><option value="0.6,1">60 %・1 Hz</option><option value="0.6,3">60 %・3 Hz</option></select></label>
+        <label><span data-t="g_tone">近くの音</span><select id="g-tone"><option value="0" selected data-t="g_tone0">なし</option><option value="0.7,-20">+0.7 Hz・−20 dB</option><option value="2,-20">+2 Hz・−20 dB</option><option value="-1.5,-30">−1.5 Hz・−30 dB</option></select></label>
         <label class="chk"><input id="g-mon" type="checkbox"><span data-t="g_mon">スピーカーで鳴らす</span></label>
       </div>
-      <p class="msg" data-t="gen_help">仮想の音叉です。温度係数は「音叉と校正」で選んだ材質の値（鋼なら −100 ppm/K）、曲がりはその 0.2 %（鋼なら −0.2 ppm/K²、20 °C 中心）で、周波数は公称値から +150 ppm ずれています。さらに端末の時計が +25 ppm ずれている想定です。校正しないと温度がずれ、真の温度を基準に校正点を取ると合うことを確かめられます。SNR は打った直後の音と雑音全体の比です。</p>
+      <p class="msg" data-t="gen_help">仮想の音叉です。温度係数は「音叉と校正」で選んだ材質の値（鋼なら −100 ppm/K）、曲がりはその 0.2 %（鋼なら −0.2 ppm/K²、20 °C 中心）で、周波数は公称値から +150 ppm ずれています。さらに端末の時計が +25 ppm ずれている想定です。校正しないと温度がずれ、真の温度を基準に校正点を取ると合うことを確かめられます。SNR は打った直後の音と雑音全体の比です。「音量の揺れ」は音叉を回したときのように音量を周期的に揺らし、「近くの音」は音叉のすぐそばに一定の音（強さは打撃の音に対して）を加えます。</p>
     </div>
     <div id="p-mic" class="hide">
       <div class="fields">
         <label class="wide"><span data-t="m_dev">使うマイク</span><select id="m-dev"></select></label>
+        <label class="chk wide"><input id="m-rec" type="checkbox"><span data-t="m_rec">録音も残す（WAV）</span></label>
       </div>
       <p class="msg" data-t="mic_help">開始を押すとマイクの使用許可を求めます。エコー除去・雑音抑制・自動音量はオフにして取り込みます。音叉をマイクに近づけ、静かな場所で鳴らしてください。測定中は画面が消えないようにします。</p>
+      <p class="msg" data-t="m_rec_help">「録音も残す」をオンにすると、測定に使うのと同じマイクの音を加工せずに 16 ビット WAV で残し、停止したあと保存できます（最長 15 分）。実物の音叉での検証や、テスト用の素材に使います。</p>
+      <div class="recrow hide" id="rec-row"><button type="button" id="rec-save" data-t="rec_save">録音を保存</button><span class="msg" id="rec-info" aria-live="polite"></span></div>
       <p class="msg warn" id="mic-msg" aria-live="polite"></p>
     </div>
     <div id="p-file" class="hide">
@@ -192,7 +198,7 @@
       <li data-t="tip_still"><b>鳴っている間は、音叉もマイクも動かさないでください。</b>音叉とマイクが 1 秒に 1 cm 近づく（遠ざかる）だけで、ドップラー効果で A440 なら 0.013 Hz、鋼の音叉で約 0.3 K に相当するずれが出ます。音叉はスタンドや共鳴箱に立てるか机の上で鳴らし、端末も置いたまま測ります。</li>
       <li data-t="tip3"><b>校正点は測りたい範囲を挟むように。</b>信頼できる温度計で、できれば 3 点以上の温度で校正点を取ります。2 点だけでは特性の曲がり（2 次の項）が分からないので、その間でも ±0.1〜0.2 K ほどの不確かさが残ります（表示の ± に含めています）。</li>
       <li data-t="tip4"><b>端末の時計が基準です。</b>周波数は端末のサンプリング周波数を基準に測ります。端末の時計には数十 ppm のずれがあり、そのままでは温度にして数 K の誤差になりますが、同じ端末で校正すれば打ち消されます。別の端末やサンプリング周波数で使うときは「1点で補正」を使ってください。端末自体の温度が大きく変わると、時計もわずかに変わります。</li>
-      <li data-t="tip5"><b>静かな場所で、マイクの近くで。</b>「信号の強さ」が 30 dB 以上あれば十分です。音叉の周波数の近くに話し声やハムがあると、その打撃は短く区切られたり、ばらつきが大きくなります。</li>
+      <li data-t="tip5"><b>静かな場所で、マイクの近くで。</b>「信号の強さ」が 30 dB 以上あれば十分です。音叉の周波数のすぐそば（±4 Hz 以内）に一定の音（電源ハムの倍音、スピーカーや別の楽器の音）があると、見つけて差し引いてから測り、「近くの音」に表示します。話し声のように刻々と変わる音は差し引けないので、ばらつきが大きくなります。</li>
       <li data-t="tip6"><b>± は 1σ（約 68 %）の目安です。</b>「測定」は雑音によるばらつき、「校正」は校正点と温度特性のモデルから来る不確かさです。音叉の中の温度ムラ、手の熱、端末の温度変化などがあると、実際の誤差はこれより大きくなります。</li>
     </ol>
   </details>
@@ -204,7 +210,7 @@
     <div class="steps">
       <div><h3 data-t="how1_h">1. うなりにする</h3><p data-t="how1">音叉の音に、ほぼ同じ周波数の基準の正弦波を掛け合わせると、差の周波数でゆっくり回る「うなり」が残ります。cos と sin の 2 系統（複素数）で取り出すので、回る向きも分かります。まず ±200 Hz の広い帯域で遅くし、さらに ±4 Hz の狭いフィルタで音叉のまわりだけを取り出します。</p></div>
       <div><h3 data-t="how2_h">2. 位相の回り方から周波数</h3><p data-t="how2">打撃ごとに、減衰していく振幅で重みを付けて、うなりの位相が回る速さを最尤推定します（重み付き周期図の最大）。音叉の両側 ±75 Hz と ±109 Hz に置いた 4 本の「雑音だけのチャネル」で雑音の床を測り、そこから誤差をクラメール・ラオの下限として計算します。</p></div>
-      <div><h3 data-t="how3_h">3. 区切りと検査</h3><p data-t="how3">うなりが 0.1 秒の間に急に変わったとき、または音が急に大きくなったとき（鳴っている音叉は減衰するだけなので）、新しい打撃とみなして区切ります。前半と後半の値が誤差以上に食い違うと、測定中に温度が変わっているとみなして誤差を広げ、変化の速さを表示します。</p></div>
+      <div><h3 data-t="how3_h">3. 区切りと検査</h3><p data-t="how3">うなりの位相が 0.1 秒の間に急に飛んだとき（10° 以上、雑音の 5 倍以上、直前 2.5 秒の決まった揺れの 3 倍以上）、または音が直前 3 秒の最大（音叉の減衰を見込んで今まで延ばした値）より 3 dB 以上大きくなったときに、新しい打撃とみなして区切ります。どちらも「最近の最大を超えたか」で判断するので、音叉が回る・反射するなどで音量が揺れ続けても区切りません。音叉のすぐそば（±0.4〜3.6 Hz）に一定の強さの別の音があれば見つけて差し引き（音量の揺れは音叉の両側に対で現れるので区別できます）、減衰しない音は叩いた音叉ではないとみなして記録しません。前半と後半の値が誤差以上に食い違うと、測定中に温度が変わっているとみなして誤差を広げ、変化の速さを表示します。</p></div>
       <div><h3 data-t="how4_h">4. 温度に換算</h3><p data-t="how4">周波数と温度の関係を次の式で表し、校正点に重み付き最小二乗で当てはめます。温度係数には材質の値 ±25 %、曲がりには 0 ± 0.3 ppm/K²（鋼）を弱い事前知識として加えるので、1 点から始められ、点が増えるとデータが優先されます。不確かさは、測定のばらつきと当てはめの共分散から伝えます。</p>
         <p class="eq">f(T) = F₀ · {1 + (c₀ + c₁·x + c₂·x²) × 10⁻⁶},　x = T − T̄</p></div>
     </div>

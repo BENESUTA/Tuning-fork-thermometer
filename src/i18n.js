@@ -7,7 +7,7 @@ const EN = {
   to_tuner: 'Harmonic Beat Frequency Meter', aria_src: 'Input',
   src_gen: 'Test signal', src_mic: 'Mic', src_file: 'Audio file',
   r_lab: 'Fork temperature', base_set: 'Set baseline',
-  k_strike: 'This strike', k_snr: 'Signal', k_drift: 'Temperature change', k_sens: 'Sensitivity',
+  k_strike: 'This strike', k_snr: 'Signal', k_drift: 'Temperature change', k_sens: 'Sensitivity', k_tone: 'Nearby tone',
   avg_lab: 'Mean of the latest readings (up to 5)', truth_lab: 'True temperature of the test signal',
   h_hist: 'Temperature record', h_hist_sub: 'one reading per strike', hist_range: 'Time span',
   r5: '5 min', r30: '30 min', r120: '2 hours', rall: 'All', aria_hist: 'Temperature record',
@@ -26,8 +26,10 @@ const EN = {
   p_new: 'Add a fork', p_del: 'Delete this fork', p_export: 'Export', p_import: 'Import',
   src_sub: 'input conditions', g_T: 'True temperature (°C)', g_rate: 'Temperature change', g_rate0: 'None', g_every: 'Strike every',
   g_tau: 'Decay time constant', g_snr: 'Noise SNR', g_hum: 'Mains hum', g_hum0: 'None', g_mon: 'Play through speakers',
-  gen_help: 'A virtual fork with the temperature coefficient of the material chosen under “Fork and calibration” (−100 ppm/K for steel), a curvature of 0.2 % of that (−0.2 ppm/K² for steel, around 20 °C), +150 ppm off its nominal frequency, recorded by a device whose clock runs +25 ppm fast. Without calibration the temperature is off; take calibration points with the true temperature as the reference and watch it come right. SNR compares the sound right after a strike with all of the noise.',
-  m_dev: 'Microphone',
+  g_am: 'Swelling level', g_am0: 'None', g_tone: 'Nearby tone', g_tone0: 'None',
+  gen_help: 'A virtual fork with the temperature coefficient of the material chosen under “Fork and calibration” (−100 ppm/K for steel), a curvature of 0.2 % of that (−0.2 ppm/K² for steel, around 20 °C), +150 ppm off its nominal frequency, recorded by a device whose clock runs +25 ppm fast. Without calibration the temperature is off; take calibration points with the true temperature as the reference and watch it come right. SNR compares the sound right after a strike with all of the noise. “Swelling level” makes the sound swell and fade periodically, as when the fork turns; “Nearby tone” adds a steady tone right next to the fork (its level relative to the strike).',
+  m_dev: 'Microphone', m_rec: 'Also keep a recording (WAV)', rec_save: 'Save recording',
+  m_rec_help: 'With “Also keep a recording” on, the same microphone sound the measurement uses is kept unprocessed as 16-bit WAV and can be saved after you stop (up to 15 minutes). Use it to check a real fork, or as test material.',
   mic_help: 'Press Start to request microphone access. Echo cancellation, noise suppression and auto gain are turned off. Hold the fork close to the microphone in a quiet place. The screen is kept on while measuring.',
   f_pick: 'Audio file', f_fast: 'Process quickly', f_drop: 'Drop an audio file here',
   file_help: 'A recording of a fork is measured with the same processing as the microphone. Frequencies are referred to the file’s sample rate, so they include the clock error of the recording device.',
@@ -55,12 +57,12 @@ const EN = {
   tip_still: '<b>Keep the fork and the microphone still while it rings.</b> If they approach (or recede from) each other by just 1 cm per second, the Doppler effect shifts an A440 tone by 0.013 Hz, worth about 0.3 K for a steel fork. Stand the fork in a holder or on a resonance box, or ring it on a table, and leave the device lying still.',
   tip3: '<b>Calibration points should span the range you measure.</b> Use a trusted thermometer and, ideally, three or more temperatures. Two points cannot reveal the curvature (the quadratic term), so ±0.1–0.2 K of uncertainty remains even between them (it is included in the ± shown).',
   tip4: '<b>The device clock is the reference.</b> Frequencies are measured against the device’s sample rate. Its clock is off by some tens of ppm, which alone would mean several kelvin of error, but calibrating on the same device cancels it. On another device or sample rate, use “One-point correction”. Large changes in the device’s own temperature shift its clock slightly too.',
-  tip5: '<b>Quiet room, close to the microphone.</b> A “Signal” of 30 dB or more is plenty. Speech or hum near the fork frequency cuts strikes short or makes readings scatter more.',
+  tip5: '<b>Quiet room, close to the microphone.</b> A “Signal” of 30 dB or more is plenty. A steady sound right next to the fork frequency (within ±4 Hz: a hum harmonic, a loudspeaker, another instrument) is found and subtracted before measuring, and shown as “Nearby tone”. Sounds that keep changing, such as speech, cannot be subtracted and make readings scatter more.',
   tip6: '<b>± is 1σ (about 68 %).</b> “meas.” is the scatter caused by noise; “cal.” is the uncertainty from the calibration points and the curve model. Temperature differences inside the fork, heat from your hand or a change in the device’s temperature can make the real error larger.',
   h_how: 'How it works', h_how_sub: 'frequency from the beat phase, temperature from the frequency',
   how1_h: '1. Make a beat', how1: 'Multiplying the fork’s sound by a reference sine of almost the same frequency leaves a slow “beat” turning at the difference frequency. It is taken on two channels, cos and sin (a complex number), so the direction of rotation is known. The sound is first slowed down within a wide ±200 Hz band, then a narrow ±4 Hz filter keeps only the neighbourhood of the fork.',
   how2_h: '2. Frequency from how the phase turns', how2: 'For each strike, the speed at which the beat phase turns is estimated by maximum likelihood, weighting by the decaying amplitude (the peak of a weighted periodogram). Four “noise-only” channels at ±75 Hz and ±109 Hz around the fork measure the noise floor, and the error is computed from it as the Cramér–Rao bound.',
-  how3_h: '3. Segmenting and checking', how3: 'A sudden change of the beat within 0.1 s, or a sudden rise in level (a ringing fork only decays), starts a new strike. If the first and second halves disagree by more than their errors, the temperature is taken to be changing: the error is widened and the rate of change is shown.',
+  how3_h: '3. Segmenting and checking', how3: 'A new strike starts when the phase of the beat jumps within 0.1 s (by more than 10°, 5 times the noise and 3 times the regular wobble of the last 2.5 s), or when the level rises 3 dB above its maximum of the last 3 s (carried forward to now along the fork’s decay). Both tests ask whether something exceeds its own recent maximum, so a level that keeps swelling and fading (the fork turning, reflections) does not split the measurement. A steady sound right next to the fork (±0.4–3.6 Hz) is found and subtracted (a swelling level shows up as a pair of sidebands on both sides of the fork, so the two are told apart), and a sound that does not decay is not taken as a struck fork and is not recorded. If the first and second halves disagree by more than their errors, the temperature is taken to be changing: the error is widened and the rate of change is shown.',
   how4_h: '4. Into a temperature', how4: 'The relation between frequency and temperature is written as below and fitted to the calibration points by weighted least squares. The coefficient has the material’s value ±25 % and the curvature has 0 ± 0.3 ppm/K² (steel) as weak prior knowledge, so a single point is enough to begin and the data take over as points are added. The uncertainty is propagated from the measurement scatter and the covariance of the fit.',
   how_res: 'Resolution: a sound 40 dB above the noise floor ringing for a few seconds gives a statistical scatter of about 10⁻⁵ Hz, below 0.001 K for a steel A440 fork. What sets the real accuracy is the quality of the calibration, and whether the fork is really at the temperature you want to measure.',
   foot1: 'The idea of measuring frequency with high resolution from beats comes from <a href="https://github.com/BENESUTA/High-resolution-tuner">BENESUTA/High-resolution-tuner</a>. This page rebuilds the complex beat-phase estimation of the <a href="https://benesuta.github.io/Tuner-v2/">Harmonic Beat Frequency Meter</a> for measuring the temperature of a tuning fork.',
@@ -147,3 +149,17 @@ const TX = {
   }
 };
 TX.ja.n_k = k => '続き ' + (k + 1);
+Object.assign(TX.ja, {
+  kt_none: 'なし', kt: (d, l) => d + ' Hz・' + l + ' dB（差し引いて測定）',
+  ks_steady: '減衰しない音（記録しません）', st_steady: '減衰しない音です。叩いた音叉ではないとみなして記録しません（持続音は設定でオン）',
+  n_tone: d => '近くの音 ' + d + ' Hz',
+  rec_on: s => '録音中 ' + s, rec_full: '15 分に達したので録音は止めました（測定は続きます）',
+  rec_info: (s, mb) => '録音 ' + s + '・' + mb + ' MB', rec_saved: n => '保存しました：' + n
+});
+Object.assign(TX.en, {
+  kt_none: 'None', kt: (d, l) => d + ' Hz, ' + l + ' dB (subtracted)',
+  ks_steady: 'Not decaying (not recorded)', st_steady: 'This sound does not decay, so it is not taken as a struck fork and is not recorded (sustained tones: turn them on in Settings)',
+  n_tone: d => 'nearby tone ' + d + ' Hz',
+  rec_on: s => 'Recording ' + s, rec_full: 'recording stopped at 15 minutes (measuring goes on)',
+  rec_info: (s, mb) => 'Recording ' + s + ', ' + mb + ' MB', rec_saved: n => 'Saved: ' + n
+});

@@ -166,6 +166,133 @@ function crlb(A2, i0, i1, Fd, N0) { // returns { v: var(nu) Hz², tc, te (sample
   return { v: vw / (TAU * TAU), tc, te: tc + m3 / (2 * m2), sa };
 }
 
+// ---------------- a steady tone beside the fork ----------------
+// With the fork turned to DC, a steady tone at offset d is a single spectral line with a constant complex amplitude.
+// The fork's own sidebands (the fork turning, reflections: amplitude modulation) come in mirror pairs at ±d and follow
+// the fork's decay, so they are told apart and left alone. A steady tone is subtracted before the frequency is estimated:
+// left in, it beats with the fork, the amplitude weights follow the beat and the estimate drifts with the decay.
+const BHw = (i, N) => { const x = TAU * i / (N - 1); return 0.35875 - 0.48829 * Math.cos(x) + 0.14128 * Math.cos(2 * x) - 0.01168 * Math.cos(3 * x); };
+function lineAt(zr, zi, h, i0, i1, Fd, d) { // complex amplitude at offset d over [i0, i1) with window h (time origin: sample 0)
+  const ph = -TAU * d / Fd, cw = Math.cos(ph), sw = Math.sin(ph);
+  let pr = Math.cos(ph * i0), pi = Math.sin(ph * i0), sr = 0, si = 0, sh = 0;
+  for (let i = i0; i < i1; i++) { const w = h[i - i0]; sr += w * (zr[i] * pr - zi[i] * pi); si += w * (zr[i] * pi + zi[i] * pr); sh += w; const t = pr * cw - pi * sw; pi = pr * sw + pi * cw; pr = t; }
+  return [sr / sh, si / sh];
+}
+// Complex least squares z ≈ Σ c_k·b_k: returns c, the diagonal of (BᴴB)⁻¹ (var(c_k) = σ²·v_k for white noise σ²) and
+// the residual sum of squares.
+function cls(Br, Bi, zr, zi, N) {
+  const K = Br.length, W = 2 * K + 1, Ar = [], Ai = [], b0r = new Float64Array(K), b0i = new Float64Array(K);
+  for (let a = 0; a < K; a++) { Ar.push(new Float64Array(W)); Ai.push(new Float64Array(W)); Ar[a][K + a] = 1; }
+  for (let a = 0; a < K; a++) {
+    const ar = Br[a], ai = Bi[a]; let sr = 0, si = 0;
+    for (let i = 0; i < N; i++) { sr += ar[i] * zr[i] + ai[i] * zi[i]; si += ar[i] * zi[i] - ai[i] * zr[i]; }
+    Ar[a][2 * K] = sr; Ai[a][2 * K] = si; b0r[a] = sr; b0i[a] = si;
+    for (let c = a; c < K; c++) { const cr = Br[c], ci = Bi[c]; let gr = 0, gi = 0;
+      for (let i = 0; i < N; i++) { gr += ar[i] * cr[i] + ai[i] * ci[i]; gi += ar[i] * ci[i] - ai[i] * cr[i]; }
+      Ar[a][c] = gr; Ai[a][c] = gi; Ar[c][a] = gr; Ai[c][a] = -gi; }
+  }
+  for (let c = 0; c < K; c++) {
+    let p = c; for (let r = c + 1; r < K; r++) if (Ar[r][c] ** 2 + Ai[r][c] ** 2 > Ar[p][c] ** 2 + Ai[p][c] ** 2) p = r;
+    [Ar[c], Ar[p]] = [Ar[p], Ar[c]]; [Ai[c], Ai[p]] = [Ai[p], Ai[c]];
+    const dr = Ar[c][c], di = Ai[c][c], dd = dr * dr + di * di; if (!(dd > 0)) return null;
+    for (let k = 0; k < W; k++) { const xr = Ar[c][k], xi = Ai[c][k]; Ar[c][k] = (xr * dr + xi * di) / dd; Ai[c][k] = (xi * dr - xr * di) / dd; }
+    for (let r = 0; r < K; r++) { if (r === c) continue; const mr = Ar[r][c], mi = Ai[r][c]; if (!mr && !mi) continue;
+      for (let k = 0; k < W; k++) { Ar[r][k] -= mr * Ar[c][k] - mi * Ai[c][k]; Ai[r][k] -= mr * Ai[c][k] + mi * Ar[c][k]; } }
+  }
+  let zz = 0, bc = 0; for (let i = 0; i < N; i++) zz += zr[i] * zr[i] + zi[i] * zi[i];
+  for (let k = 0; k < K; k++) bc += b0r[k] * Ar[k][2 * K] + b0i[k] * Ai[k][2 * K];
+  return { cr: Ar.map(r => r[2 * K]), ci: Ai.map(r => r[2 * K]), v: Ar.map((r, k) => r[K + k]), rss: zz - bc };
+}
+// A steady tone closer to the fork than the window can resolve (|d| < 4.5/T): model the fork explicitly — a line
+// decaying at its own rate, with a slowly varying complex amplitude (u, u² terms) — and fit beside it a steady line
+// at ±d and a line at ±d that decays with the fork (a sideband of the fork's own modulation). A tone is a steady line
+// that is significant, has no comparable mirror, and is not better explained by a decaying sideband; when the window
+// cannot tell steady from decaying (a fork that hardly decays), the variances blow up and nothing is found.
+function closeTone(zr, zi, N, Fd, sig2, lo, hi, P0, at) {
+  const T = N / Fd, tm = (N - 1) / 2 / Fd;
+  // the fork's decay rate (amplitude), from the level of 0.5 s pieces
+  let al = 0; { const M = Math.max(4, Math.floor(T / 0.5)), xs = [], ys = [];
+    for (let m = 0; m < M; m++) { const i0 = Math.floor(m * N / M), i1 = Math.floor((m + 1) * N / M); let e = 0; for (let i = i0; i < i1; i++) e += zr[i] * zr[i] + zi[i] * zi[i]; xs.push((i0 + i1) / 2 / Fd); ys.push(Math.log(e / (i1 - i0) + 1e-300)); }
+    const mx = xs.reduce((a, b) => a + b, 0) / M, my = ys.reduce((a, b) => a + b, 0) / M; let sxx = 0, sxy = 0; for (let m = 0; m < M; m++) { sxx += (xs[m] - mx) ** 2; sxy += (xs[m] - mx) * (ys[m] - my); }
+    al = Math.max(0, -sxy / sxx / 2); }
+  const E = new Float64Array(N), F = [[], []];
+  for (let i = 0; i < N; i++) E[i] = Math.exp(-al * i / Fd);
+  for (let k = 0; k < 3; k++) { const r = new Float64Array(N); for (let i = 0; i < N; i++) r[i] = E[i] * Math.pow((i / Fd - tm) / T, k); F[0].push(r); F[1].push(new Float64Array(N)); }
+  // fork + steady lines at ±d (full: also lines at ±d that decay with the fork). The offset is searched with the
+  // first: with both a steady and a decaying line at d, the pair could also mimic a line slightly off d.
+  const fit = (d, full) => {
+    const Br = F[0].slice(), Bi = F[1].slice(), w = TAU * d / Fd;
+    for (const [sg, dec] of full ? [[1, 0], [-1, 0], [1, 1], [-1, 1]] : [[1, 0], [-1, 0]]) { const r = new Float64Array(N), q = new Float64Array(N);
+      for (let i = 0; i < N; i++) { const a = dec ? E[i] : 1; r[i] = a * Math.cos(sg * w * i); q[i] = a * Math.sin(sg * w * i); } Br.push(r); Bi.push(q); }
+    const L = cls(Br, Bi, zr, zi, N); if (!L) return null;
+    // the model holds both sides: the tone is on the side with the larger steady line
+    const b = k => L.cr[k] * L.cr[k] + L.ci[k] * L.ci[k], k = b(3) >= b(4) ? 3 : 4;
+    return { sg: k === 3 ? 1 : -1, S: b(k) / (sig2 * L.v[k]), B: [L.cr[k], L.ci[k]], p: b(k), m: b(7 - k), dec: full ? b(k + 2) : 0, rss: L.rss };
+  };
+  // the offset that leaves the least residual (a steady line elsewhere would leave its energy behind); or, with `at`,
+  // only the verdict for a line found by the spectrum
+  const st = 0.2 / T; let dd = at;
+  if (!(dd > 0)) {
+    let best = null, bd = 0;
+    for (let a = lo; a <= hi + 1e-9; a += st) { const r = fit(a, false); if (r && (!best || r.rss < best.rss)) { best = r; bd = a; } }
+    if (!best) return null;
+    const gr = 0.381966; let a = bd - st, b = bd + st, x1 = a + gr * (b - a), x2 = b - gr * (b - a), f1 = fit(x1, false), f2 = fit(x2, false);
+    for (let it = 0; it < 24 && f1 && f2; it++) { if (f1.rss < f2.rss) { b = x2; x2 = x1; f2 = f1; x1 = a + gr * (b - a); f1 = fit(x1, false); } else { a = x1; x1 = x2; f1 = f2; x2 = b - gr * (b - a); f2 = fit(x2, false); } }
+    dd = (a + b) / 2; if (dd < lo - st) return null;
+  }
+  const R = fit(dd, false), Q = fit(dd, true); if (!R || !Q) return null;
+  const d = R.sg * dd;
+  // a tone: significant as a steady line even when a decaying line at the same offset is allowed (so the window can
+  // tell the two apart), no comparable mirror, and the decaying line's share of the energy small
+  let eg = 0, ed = 0; for (let i = 0; i < N; i++) { eg += 1; ed += E[i] * E[i]; }
+  const tone = Q.sg === R.sg && Q.S > 40 && R.p > 1e-5 * P0 && R.m < 0.25 * R.p && Q.dec * ed < 0.25 * Q.p * eg;
+  return { d, B: R.B, mirror: R.m / R.p, steady: tone, tone, close: true };
+}
+function findTone(yr, yi, N, Fd, nu, Nw, B2, fc) {
+  const T = N / Fd, dmin = Math.max(0.35, 4.5 / T), dmax = 0.9 * fc;
+  if (T < 3) return null;
+  const zr = new Float64Array(N), zi = new Float64Array(N);
+  { const ph = -TAU * nu / Fd, cw = Math.cos(ph), sw = Math.sin(ph); let pr = 1, pi = 0;
+    for (let i = 0; i < N; i++) { zr[i] = yr[i] * pr - yi[i] * pi; zi[i] = yr[i] * pi + yi[i] * pr; const t = pr * cw - pi * sw; pi = pr * sw + pi * cw; pr = t; } }
+  let P0z = 0; for (let i = 0; i < N; i++) P0z = Math.max(P0z, zr[i] * zr[i] + zi[i] * zi[i]);
+  const close = () => dmin > 0.35 ? closeTone(zr, zi, N, Fd, Nw / B2 * Fd, 0.35, Math.min(dmax, dmin + 0.1), P0z) : null;
+  if (T < 4 || dmin >= dmax) return close();
+  const h = new Float64Array(N); let sh2 = 0; for (let i = 0; i < N; i++) { h[i] = BHw(i, N); sh2 += h[i] * h[i]; }
+  const M = Math.max(2048, np2(4 * N)), re = new Float64Array(M), im = new Float64Array(M);
+  for (let i = 0; i < N; i++) { re[i] = zr[i] * h[i]; im[i] = zi[i] * h[i]; }
+  fft(re, im);
+  const bin = Fd / M, pw = k => re[k] * re[k] + im[k] * im[k], noise = Nw / B2 * Fd * sh2; // expected |Z|² of the noise
+  let P0 = 0; for (let k = -3; k <= 3; k++) P0 = Math.max(P0, pw((k + M) % M));
+  // candidate lines, strongest first: a strong pair of sidebands (a swelling level) must not hide a weaker tone
+  const cand = [];
+  for (let k = 1; k < M; k++) {
+    const f = Math.abs(k < M / 2 ? k * bin : (k - M) * bin); if (f < dmin || f > dmax) continue;
+    const v = pw(k); if (v >= 30 * noise && v >= 1e-5 * P0 && v >= pw((k + 1) % M) && v >= pw((k - 1 + M) % M)) cand.push([v, k]);
+  }
+  cand.sort((x, y) => y[0] - x[0]);
+  const amp = d => { const [r, i] = lineAt(zr, zi, h, 0, N, Fd, d); return r * r + i * i; };
+  for (const [, best] of cand.slice(0, 5)) {
+    const gr = 0.381966; let lo = (best < M / 2 ? best : best - M) * bin - bin, hi = lo + 2 * bin, x1 = lo + gr * (hi - lo), x2 = hi - gr * (hi - lo), f1 = amp(x1), f2 = amp(x2);
+    for (let it = 0; it < 30; it++) { if (f1 > f2) { hi = x2; x2 = x1; f2 = f1; x1 = lo + gr * (hi - lo); f1 = amp(x1); } else { lo = x1; x1 = x2; f1 = f2; x2 = hi - gr * (hi - lo); f2 = amp(x2); } }
+    const d = (lo + hi) / 2, B = lineAt(zr, zi, h, 0, N, Fd, d), Bp = B[0] * B[0] + B[1] * B[1], Mm = lineAt(zr, zi, h, 0, N, Fd, -d), mirror = (Mm[0] * Mm[0] + Mm[1] * Mm[1]) / Bp;
+    if (!(mirror < 0.25)) continue;
+    // steady? Compare the two halves where a half window still separates the line from the fork; closer in, ask the
+    // fork model whether a steady line at this offset explains it better than a sideband decaying with the fork
+    let steady;
+    if (Math.abs(d) < 9 / T) {
+      const V = closeTone(zr, zi, N, Fd, Nw / B2 * Fd, 0, 0, P0z, Math.abs(d));
+      steady = !!(V && V.tone && Math.sign(V.d) === Math.sign(d));
+    } else {
+      const n2 = N >> 1, hh = new Float64Array(n2); for (let i = 0; i < n2; i++) hh[i] = BHw(i, n2);
+      const b1 = lineAt(zr, zi, hh, 0, n2, Fd, d), b2 = lineAt(zr, zi, hh, N - n2, N, Fd, d), m1 = Math.hypot(b1[0], b1[1]), m2 = Math.hypot(b2[0], b2[1]);
+      steady = m2 / m1 > 0.6 && m2 / m1 < 1.6 && Math.hypot(b2[0] - b1[0], b2[1] - b1[1]) < 0.5 * m1;
+    }
+    if (steady) return { d, B, mirror, steady, tone: true };
+  }
+  return close();
+}
+
+const PH0 = 10 * Math.PI / 180; // smallest phase jump taken as a strike
 const DEF = { fnom: 440, range: 3, auto: false, fmin: 40, fmax: 5000, skip: 1, Tmax: 30, fc2: 4, sustain: false };
 
 class Engine {
@@ -181,10 +308,10 @@ class Engine {
   }
   reset() {
     this.s1 = null; this.s2 = null; this.locked = false; this.confirmed = false; this.ref = 0; this.dc = 0;
-    this.pend = null; this.pendN = 0; this.alt = null; this.altN = 0; this.co = null; this.live = null;
+    this.pend = null; this.pendN = 0; this.alt = null; this.altN = 0; this.co = null; this.live = null; this.tone = null; this.dk = 0; this.decays = []; this.dkFin = null; this.dkLive = null;
     this.resetSeg(); this.ver++;
   }
-  resetSeg() { this.seg = null; this.lastEv = -1e9; this.nAv = null; this.Ps = 0; this.Pq = 0; this.Qr = 0; this.Qi = 0; this.quiet = 0; this.loud = 0; this.hist = new Float64Array(64); }
+  resetSeg() { this.seg = null; this.lastEv = -1e9; this.evStart = -1e9; this.nAv = null; this.Ps = 0; this.Pq = 0; this.Qr = 0; this.Qi = 0; this.quiet = 0; this.loud = 0; this.HP = new Float64Array(256); this.HPh = new Float64Array(256).fill(NaN); }
   get t() { return this.raw.n / this.fs; }
   set(opt) {
     const o = this.o, n = Object.assign({}, o, opt); this.o = n;
@@ -237,28 +364,61 @@ class Engine {
   // ---- per stage-2 sample: noise floor, strike detection, segment and block bookkeeping
   onS2(j) {
     const s2 = this.s2, cap = s2.cap, q = j % cap, Fd = s2.Fd, o = this.o;
-    const yr = s2.yr[0][q], yi = s2.yi[0][q], p = yr * yr + yi * yi;
+    // a steady tone found by the estimator is subtracted here too, so its beat cannot hide or fake a strike
+    const tn = this.tone && this.tone.dc === this.dc ? this.tone : null;
+    const tc = k => { const ph = TAU * tn.f * (k - tn.j0) / Fd, c = Math.cos(ph), s = Math.sin(ph); return [tn.B[0] * c - tn.B[1] * s, tn.B[0] * s + tn.B[1] * c]; };
+    let yr = s2.yr[0][q], yi = s2.yi[0][q];
+    if (tn) { const u = tc(j); yr -= u[0]; yi -= u[1]; }
+    const p = yr * yr + yi * yi;
     const al = 1 / Fd; // 1 s averaging
     if (!this.nAv) this.nAv = new Float64Array(s2.K - 1).fill(-1);
     for (let k = 1; k < s2.K; k++) { const a = s2.yr[k][q], b = s2.yi[k][q], v = (a * a + b * b) / s2.g1[k]; const m = this.nAv[k - 1]; this.nAv[k - 1] = m < 0 ? v : m + (v - m) * al; }
     const Nav = mid4(Array.from(this.nAv)) * s2.g1[0] + 1e-30; this.Nav = Nav;
     this.Ps += (p - this.Ps) * Math.min(1, 10 / Fd); // 0.1 s
     this.Pq += (p - this.Pq) * Math.min(1, 3.3 / Fd); // 0.3 s
-    const H = this.hist, R = Math.max(2, Math.round(0.25 * Fd)), Ppast = H[(j - R) % H.length]; H[j % H.length] = this.Ps;
     const warm = j - this.jStart < Math.round(0.4 * Fd);
-    // strike / disturbance:
-    //  (a) the complex beat changes by more than ~10° or ~17 % in 0.1 s, well above the noise, or
-    //  (b) the level rises 6 dB within 0.25 s (a ringing fork only decays)
     // the beat's own rotation per sample, from a 0.3 s average of y_j·conj(y_{j−1}) (amplitude-weighted), predicts it 0.1 s ahead
-    if (j - 1 >= this.jStart) { const q1 = (j - 1) % cap, br = s2.yr[0][q1], bi = s2.yi[0][q1], aq = Math.min(1, 3.3 / Fd);
+    if (j - 1 >= this.jStart) { const q1 = (j - 1) % cap, aq = Math.min(1, 3.3 / Fd); let br = s2.yr[0][q1], bi = s2.yi[0][q1];
+      if (tn) { const u = tc(j - 1); br -= u[0]; bi -= u[1]; }
       this.Qr += (yr * br + yi * bi - this.Qr) * aq; this.Qi += (yi * br - yr * bi - this.Qi) * aq; }
-    const L = Math.max(2, Math.round(0.1 * Fd));
-    if (!warm && j - R >= this.jStart) {
-      const q2 = (j - L) % cap, ar = s2.yr[0][q2], ai = s2.yi[0][q2];
-      const ph = Math.atan2(this.Qi, this.Qr) * L, c = Math.cos(ph), s = Math.sin(ph);
-      const pr = ar * c - ai * s, pi = ar * s + ai * c, dr = yr - pr, di = yi - pi, d2 = dr * dr + di * di;
-      if ((d2 > 0.03 * Math.max(p, ar * ar + ai * ai) && d2 > 20 * Nav) || (this.Ps > 4 * Ppast && this.Ps > 10 * Nav)) this.event(j);
+    // strike / disturbance. Both tests ask whether something exceeds its own recent maximum, so a modulation that keeps
+    // repeating (the fork turning, reflections, beats with a nearby tone) never fires them, while a strike does:
+    //  (a) phase: the beat jumps away from its predicted rotation by more than 10°, 5σ of the noise, and 3× the largest
+    //      such change of the last 2.5 s beyond its own noise (amplitude changes alone are ignored);
+    //  (b) level: the 0.1 s power exceeds everything in the last 3 s (up to 0.25 s ago), carried forward along the fork's
+    //      decay, by 3 dB (a ringing fork only decays).
+    const H = this.HP.length, L = Math.max(2, Math.round(0.1 * Fd)), R = Math.max(2, Math.round(0.25 * Fd));
+    let ev = false, dphi = NaN, sph = 0;
+    if (j - L >= this.jStart) {
+      const q2 = (j - L) % cap; let ar = s2.yr[0][q2], ai = s2.yi[0][q2];
+      if (tn) { const u = tc(j - L); ar -= u[0]; ai -= u[1]; }
+      const pa = ar * ar + ai * ai;
+      if (p > 20 * Nav && pa > 20 * Nav) {
+        const ph = Math.atan2(this.Qi, this.Qr) * L, c = Math.cos(ph), s = Math.sin(ph), pr = ar * c - ai * s, pi = ar * s + ai * c;
+        dphi = Math.abs(Math.atan2(yi * pr - yr * pi, yr * pr + yi * pi)); sph = Math.sqrt(Nav / 2 * (1 / p + 1 / pa));
+        if (!warm) {
+          // history of the last 2.5 s, leaving out the transient of the latest strike (its own big phase changes). Only the
+          // strike's own transient: re-triggers after it (the beat with an unknown nearby tone, say) stay in the history,
+          // so they raise the bar instead of hiding it — otherwise each re-trigger would empty the history and the next
+          // beat would fire again, for as long as the tone lasts.
+          // The history holds how far each change exceeded 3σ of its own noise, so noise alone does not raise the bar
+          // (noise is judged at 5σ), while a deterministic wobble (a beat) does.
+          let mx = 0, n = 0; const x0 = this.evStart - L, x1 = this.evStart + this.settleN() + L;
+          for (let k = Math.max(this.jStart, j - Math.round(2.5 * Fd)); k < j - L; k++) { if (k >= x0 && k <= x1) continue; const v = this.HPh[k % H]; if (v === v) { n++; if (v > mx) mx = v; } }
+          if (dphi > Math.max(PH0, 5 * sph, n >= Math.round(0.5 * Fd) ? 3 * mx : 0)) ev = true;
+        }
+      }
     }
+    if (!warm && j - R >= this.jStart && this.Ps > 10 * Nav) {
+      // each past level is carried forward along the fork's own decay (known from earlier blocks), so a re-strike is
+      // compared with what the old ring would be now, not with how loud it was 3 s ago
+      const dk = (this.dk || 0) / Fd; let mx = 0;
+      for (let k = Math.max(this.jStart, j - Math.round(3 * Fd)); k <= j - R; k++) { const v = this.HP[k % H] * Math.exp(dk * (j - k)); if (v > mx) mx = v; }
+      // for 2.5 s after a strike the history may not yet hold a full cycle of a slow modulation: ask for 9 dB then
+      if (this.Ps > (j - this.lastEv < Math.round(2.5 * Fd) ? 8 : 2) * mx) ev = true;
+    }
+    this.HP[j % H] = this.Ps; this.HPh[j % H] = dphi === dphi ? Math.max(0, dphi - 3 * sph) : NaN;
+    if (ev) this.event(j);
     if (warm) return;
     const snr = this.Ps / Nav;
     if (this.seg) {
@@ -274,6 +434,7 @@ class Engine {
     const Fd = this.s2.Fd;
     if (this.seg && j - this.lastEv <= Math.round(0.3 * Fd)) { this.seg.j0 = j; this.seg.a = j + this.skipN(); this.seg.k = 0; }
     else {
+      this.evStart = j;
       if (this.seg) this.block(this.seg.a, j - this.settleN() - Math.round(0.1 * Fd), this.seg.k);
       this.seg = { j0: j, a: j + this.skipN(), k: 0, id: ++this.segId };
     }
@@ -284,7 +445,21 @@ class Engine {
     const Fd = this.s2.Fd, need = k === 0 ? Math.round(1 * Fd) : Math.round(Math.max(1, 0.25 * this.o.Tmax) * Fd);
     if (b - a < need) return;
     const r = this.est(a, b, false);
-    if (r && r.ok) { r.seg = this.seg ? this.seg.id : this.segId; r.k = k; r.final = true; this.out.push(r); this.confirmed = true; }
+    if (r && r.ok) { r.seg = this.seg ? this.seg.id : this.segId; r.k = k; r.final = true; this.out.push(r); this.confirmed = true;
+      if (r.tone) this.tone = r.tone.ref; else if (r.len >= 4) this.tone = null;
+      this.setDecay(r, true); }
+  }
+  // The fork's own decay for the level test, kept on the safe side: the fitted slope plus one standard error (so a
+  // swelling level that makes the fit uncertain shrinks it towards no decay), 80 % of that, and at most 6 dB over the
+  // 3 s the test looks back. Finished blocks give the median of the last three; the block being measured, once it spans
+  // 3 s, gives the decay of the very ring a re-strike would interrupt.
+  setDecay(r, fin) {
+    if (!(isFinite(r.decay) && isFinite(r.decaySe) && r.len >= 3)) return;
+    const v = Math.min(0, r.decay + r.decaySe);
+    if (fin) { this.decays = (this.decays || []).concat([v]).slice(-3); this.dkFin = [...this.decays].sort((x, y) => x - y)[this.decays.length >> 1]; this.dkLive = null; }
+    else this.dkLive = v;
+    const m = this.dkLive != null ? this.dkLive : this.dkFin;
+    this.dk = m != null ? Math.max(0.8 * m, -Math.log(4) / 3) : 0;
   }
   take() { const o = this.out; this.out = []; return o; }
   // end of input (stop pressed, end of a file): record the strike in progress
@@ -295,31 +470,85 @@ class Engine {
     const s2 = this.s2; if (!s2) return null;
     a = Math.max(a, s2.oldest()); b = Math.min(b, s2.j);
     const N = b - a, Fd = s2.Fd, cap = s2.cap; if (N < Math.round(0.8 * Fd)) return null;
-    const yr = new Float64Array(N), yi = new Float64Array(N), p = new Float64Array(N);
-    for (let i = 0; i < N; i++) { const q = (a + i) % cap; yr[i] = s2.yr[0][q]; yi[i] = s2.yi[0][q]; p[i] = yr[i] * yr[i] + yi[i] * yi[i]; }
+    const yr = new Float64Array(N), yi = new Float64Array(N);
+    for (let i = 0; i < N; i++) { const q = (a + i) % cap; yr[i] = s2.yr[0][q]; yi[i] = s2.yi[0][q]; }
     // noise per sample in the fork channel, from the four probes (robust: mean of the middle two)
     const P = []; for (let k = 1; k < s2.K; k++) { let m = 0; for (let i = 0; i < N; i++) { const q = (a + i) % cap, u = s2.yr[k][q], v = s2.yi[k][q]; m += u * u + v * v; } P.push(m / N / s2.g1[k]); }
     const Nw = mid4(P) * s2.g1[0] + 1e-30, N0 = Nw / s2.B2;
-    // power envelope (0.3 s moving average, noise removed) → weights
-    const W = Math.max(1, Math.round(0.15 * Fd)), cs = new Float64Array(N + 1); for (let i = 0; i < N; i++) cs[i + 1] = cs[i] + p[i];
-    const A2 = new Float64Array(N), w = new Float64Array(N); let pk = 0;
-    for (let i = 0; i < N; i++) { const lo = Math.max(0, i - W), hi = Math.min(N, i + W + 1), m = (cs[hi] - cs[lo]) / (hi - lo) - Nw; A2[i] = m > 0 ? m : 0; w[i] = Math.sqrt(A2[i]); if (A2[i] > pk) pk = A2[i]; }
-    if (!(pk > 3 * Nw)) return { ok: false, why: 'weak', snr: 10 * Math.log10(pk / Nw + 1e-12) };
-    // coarse peak of the weighted spectrum, then refine on the exact DTFT
-    const M = Math.max(1024, np2(8 * N)), re = new Float64Array(M), im = new Float64Array(M);
-    for (let i = 0; i < N; i++) { re[i] = yr[i] * w[i]; im[i] = yi[i] * w[i]; }
-    fft(re, im);
-    const lim = 0.9 * s2.fc, bin = Fd / M; let bi = 0, bv = -1;
-    for (let i = 0; i < M; i++) { const f = i < M / 2 ? i * bin : (i - M) * bin; if (f > lim || f < -lim) continue; const v = re[i] * re[i] + im[i] * im[i]; if (v > bv) { bv = v; bi = i; } }
-    const nu0 = bi < M / 2 ? bi * bin : (bi - M) * bin;
-    const nu = peakNu(yr, yi, w, 0, N, Fd, nu0 - bin, nu0 + bin, 4);
+    // power envelope (0.3 s moving average, noise removed) → weights; then the peak of the weighted spectrum, refined
+    const W = Math.max(1, Math.round(0.15 * Fd)), lim = 0.9 * s2.fc;
+    const fitFork = () => {
+      const p = new Float64Array(N), cs = new Float64Array(N + 1); for (let i = 0; i < N; i++) { p[i] = yr[i] * yr[i] + yi[i] * yi[i]; cs[i + 1] = cs[i] + p[i]; }
+      const A2 = new Float64Array(N), w = new Float64Array(N); let pk = 0;
+      for (let i = 0; i < N; i++) { const lo = Math.max(0, i - W), hi = Math.min(N, i + W + 1), m = (cs[hi] - cs[lo]) / (hi - lo) - Nw; A2[i] = m > 0 ? m : 0; w[i] = Math.sqrt(A2[i]); if (A2[i] > pk) pk = A2[i]; }
+      if (!(pk > 3 * Nw)) return { weak: true, pk };
+      const M = Math.max(1024, np2(8 * N)), re = new Float64Array(M), im = new Float64Array(M);
+      for (let i = 0; i < N; i++) { re[i] = yr[i] * w[i]; im[i] = yi[i] * w[i]; }
+      fft(re, im);
+      const bin = Fd / M; let bi = 0, bv = -1;
+      for (let i = 0; i < M; i++) { const f = i < M / 2 ? i * bin : (i - M) * bin; if (f > lim || f < -lim) continue; const v = re[i] * re[i] + im[i] * im[i]; if (v > bv) { bv = v; bi = i; } }
+      const nu0 = bi < M / 2 ? bi * bin : (bi - M) * bin;
+      return { nu: peakNu(yr, yi, w, 0, N, Fd, nu0 - bin, nu0 + bin, 4), p, cs, A2, w, pk };
+    };
+    let F = fitFork();
+    if (F.weak) return { ok: false, why: 'weak', snr: 10 * Math.log10(F.pk / Nw + 1e-12) };
+    // a steady tone beside the fork: subtract it and fit again
+    let tone = null;
+    let T1 = findTone(yr, yi, N, Fd, F.nu, Nw, s2.B2, s2.fc);
+    if (T1 && T1.tone) {
+      // subtract, fit the fork again, and once more look for the tone around the better fork frequency (the first fork
+      // estimate was pulled by the tone; the tone's amplitude is then estimated against a better fork model)
+      const y0r = yr.slice(), y0i = yi.slice(), pk0 = F.pk;
+      for (let pass = 0; pass < 5; pass++) {
+        const nu0 = F.nu, f = nu0 + T1.d, ph = TAU * f / Fd, cw = Math.cos(ph), sw = Math.sin(ph); let pr = T1.B[0], pi = T1.B[1];
+        yr.set(y0r); yi.set(y0i);
+        for (let i = 0; i < N; i++) { yr[i] -= pr; yi[i] -= pi; const t = pr * cw - pi * sw; pi = pr * sw + pi * cw; pr = t; }
+        tone = { df: f - nu0 + nu0 - F.nu + T1.d - T1.d, lev: 10 * Math.log10((T1.B[0] * T1.B[0] + T1.B[1] * T1.B[1]) / pk0), ref: { f, B: T1.B, j0: a, dc: this.dc } };
+        const F2 = fitFork(); if (F2.weak) break; F = F2; tone.df = f - F.nu;
+        if (pass === 4 || Math.abs(F.nu - nu0) < 2e-6) break;
+        const T2 = findTone(y0r, y0i, N, Fd, F.nu, Nw, s2.B2, s2.fc);
+        if (!(T2 && T2.tone && Math.abs(F.nu + T2.d - f) < 0.05)) break;
+        T1 = T2;
+      }
+    }
+    const { nu, p, cs, A2, w, pk } = F;
+    // A struck fork rings down. A sound that does not decay at all (a beep, a hum harmonic, another instrument's note)
+    // is not the fork: unless sustained tones are wanted, such a window gives no reading. Levels of ≈1 s pieces →
+    // slope of ln(power); only a clear verdict counts: slope − 4·SE above −1/60 per s (amplitude decay time > 120 s).
+    // The same fit gives the decay rate (ln power per second) that the strike detector uses for its level test.
+    let steady = false, decay = NaN, decaySe = NaN;
+    if (N >= 3 * Fd) {
+      const M = Math.min(8, Math.floor(N / Fd / 0.5)), xs = [], ys = [];
+      for (let m = 0; m < M; m++) { const i0 = Math.floor(m * N / M), i1 = Math.floor((m + 1) * N / M), e = (cs[i1] - cs[i0]) / (i1 - i0) - Nw; if (e > 3 * Nw) { xs.push((i0 + i1) / 2 / Fd); ys.push(Math.log(e)); } }
+      const n = xs.length;
+      if (n >= 4) {
+        const mx = xs.reduce((u, v) => u + v, 0) / n, my = ys.reduce((u, v) => u + v, 0) / n; let sxx = 0, sxy = 0;
+        for (let i = 0; i < n; i++) { sxx += (xs[i] - mx) ** 2; sxy += (xs[i] - mx) * (ys[i] - my); }
+        const sl = sxy / sxx; let rss = 0; for (let i = 0; i < n; i++) rss += (ys[i] - my - sl * (xs[i] - mx)) ** 2;
+        decay = sl; decaySe = Math.sqrt(rss / (n - 2) / sxx);
+        if (!this.o.sustain && N >= 4 * Fd && sl - 4 * decaySe > -1 / 60) steady = true;
+      }
+    }
     const C = crlb(A2, 0, N, Fd, N0);
+    // A subtracted tone was estimated from the same data. Its amplitude and frequency compete with the fork's frequency
+    // for the information in the window (strongly so when the tone is only a few cycles away over the window), so the
+    // bound is taken with them as nuisance parameters: the part of the fork's frequency signature (t − t̄)·a(t) that a
+    // fork amplitude, a tone and a change of the tone's frequency cannot mimic.
+    let kt = 1;
+    if (tone) {
+      const t0 = C.tc / Fd, u = new Float64Array(N), Br = [new Float64Array(N), new Float64Array(N), new Float64Array(N)], Bi = [new Float64Array(N), new Float64Array(N), new Float64Array(N)];
+      let uu = 0; const w2 = TAU * tone.df / Fd;
+      for (let i = 0; i < N; i++) { const a0 = Math.sqrt(A2[i]), t = i / Fd - t0; u[i] = t * a0; uu += u[i] * u[i]; Br[0][i] = a0;
+        Br[1][i] = Math.cos(w2 * i); Bi[1][i] = Math.sin(w2 * i); Br[2][i] = t * Br[1][i]; Bi[2][i] = t * Bi[1][i]; }
+      const L = cls(Br, Bi, u, new Float64Array(N), N); if (L && uu > 0) kt = Math.min(1, Math.max(0.05, L.rss / uu));
+      C.v /= kt;
+    }
     // split-half check: weighted halves (equal signal energy)
     let h = 0, acc = 0; for (let i = 0; i < N; i++) { acc += A2[i]; if (acc >= C.sa / 2) { h = i + 1; break; } }
     let drift = 0, sdrift = Infinity, sys = 0, d12 = 0, sd = Infinity, step = false;
     if (h >= Math.round(0.3 * Fd) && N - h >= Math.round(0.3 * Fd)) {
       const g = (i0, i1) => { const T = (i1 - i0) / Fd, r = 1.5 / T; return peakNu(yr, yi, w, i0, i1, Fd, nu - r, nu + r, 24); };
-      const n1 = g(0, h), n2 = g(h, N), c1 = crlb(A2, 0, h, Fd, N0), c2 = crlb(A2, h, N, Fd, N0);
+      const n1 = g(0, h), n2 = g(h, N), c1 = crlb(A2, 0, h, Fd, N0), c2 = crlb(A2, h, N, Fd, N0); c1.v /= kt; c2.v /= kt;
       d12 = n2 - n1; sd = Math.sqrt(c1.v + c2.v); const dt = (c2.te - c1.te) / Fd;
       if (dt > 0) { drift = d12 / dt; sdrift = sd / dt; }
       if (Math.abs(d12) > 2 * sd) sys = (d12 * d12 - sd * sd) / 4;
@@ -329,7 +558,7 @@ class Engine {
       if (Math.abs(dd) > 3 * Math.sqrt(vd)) { sys = Math.max(sys, dd * dd - vd); step = true; }
     }
     const sfs = Math.sqrt(C.v), sf = Math.sqrt(C.v + sys);
-    const r = { ok: isFinite(sf), nu, f: this.ref + this.dc + nu, sf, sfs, sys: sys > 0, step, drift, sdrift, d12, sd,
+    const r = { ok: isFinite(sf) && !steady, why: steady ? 'steady' : undefined, steady, decay, decaySe, nu, f: this.ref + this.dc + nu, sf, sfs, sys: sys > 0, step, tone, drift, sdrift, d12, sd,
       t: this.tOf(a) + C.te / Fd - s2.gd, ta: this.tOf(a) - s2.gd, tb: this.tOf(b - 1) - s2.gd, len: N / Fd, snr: 10 * Math.log10(pk / Nw), noise: Nw, a, b };
     if (series) {
       // level (per-sample SNR, dB) and phase residual (degrees) after removing the fitted frequency
@@ -392,7 +621,7 @@ class Engine {
     const s2 = this.s2, Fd = s2.Fd;
     if (this.seg && s2.j - this.seg.a >= Math.round(1 * Fd) && this.upd % 2 === 1) {
       const r = this.est(this.seg.a, s2.j, true);
-      if (r) { r.seg = this.seg.id; r.k = this.seg.k; this.live = r; }
+      if (r) { r.seg = this.seg.id; r.k = this.seg.k; this.live = r; if (r.tone) this.tone = r.tone.ref; this.setDecay(r, false); }
     } else if (!this.seg && this.live) this.live.done = true;
     // keep the fork near the channel centre
     if (this.live && this.live.ok && !this.live.done && Math.abs(this.live.nu) > 0.35 * this.o.fc2) this.rebuild(this.dc + this.live.nu);
@@ -421,14 +650,17 @@ class ForkGen {
   // a new rate of change continues smoothly from the present temperature.
   set(p) {
     const old = this.p, now = this.n / this.fs, Tnow = old ? this.T(now) : null;
-    this.p = Object.assign({ fn: 440, dev: 150, a: -100, b: -0.2, T: 23, rate: 0, clock: 25, every: 12, tau: 8, snr: 30, hum: 0, level: -20, clang: true, seed: 1, vary: 0.35 }, old || {}, p);
-    if (!this.r) { this.r = rng(this.p.seed); this.rn = rng(this.p.seed * 7919 + 13); this.spare = null; this.ph = 0; this.cph = 0; this.A = 0; this.C = 0; this.segs = [{ t0: 0, T0: this.p.T, rate: this.p.rate }]; this.pendT = null; }
+    // am, amf: the fork's sound swells and fades by ±am at amf Hz (the fork turning in the hand, reflections)
+    // tone, toneLev: a steady tone tone Hz above the fork (negative: below), toneLev dB re the strike level
+    this.p = Object.assign({ fn: 440, dev: 150, a: -100, b: -0.2, T: 23, rate: 0, clock: 25, every: 12, tau: 8, snr: 30, hum: 0, level: -20, clang: true, seed: 1, vary: 0.35, am: 0, amf: 1, tone: 0, toneLev: -20 }, old || {}, p);
+    if (!this.r) { this.r = rng(this.p.seed); this.rn = rng(this.p.seed * 7919 + 13); this.spare = null; this.ph = 0; this.cph = 0; this.tph = 0; this.A = 0; this.C = 0; this.segs = [{ t0: 0, T0: this.p.T, rate: this.p.rate }]; this.pendT = null; }
     else {
       if (old.rate !== this.p.rate) this.seg(now, Tnow, this.p.rate);
       if (old.T !== this.p.T) this.pendT = this.p.T;
     }
     const P = this.p; this.A0 = Math.SQRT2 * Math.pow(10, P.level / 20); // amplitude of a sine at `level` dBFS rms
     this.nrms = isFinite(P.snr) ? Math.pow(10, (P.level - P.snr) / 20) : 0;
+    this.At = P.tone ? this.A0 * Math.pow(10, P.toneLev / 20) : 0;
   }
   // temperature history: piecewise linear segments, so readings finished later still get the temperature of their own time
   seg(t0, T0, rate) { this.segs.push({ t0, T0, rate }); if (this.segs.length > 200) this.segs.splice(0, this.segs.length - 200); }
@@ -445,6 +677,8 @@ class ForkGen {
       if ((this.n & 63) === 0) f = this.fseen(this.n / fs);
       const inc = f / fs;
       let s = this.A * (Math.sin(TAU * this.ph) + 0.03 * Math.sin(2 * TAU * this.ph));
+      if (P.am) s *= 1 + P.am * Math.sin(TAU * P.amf * this.n / fs);
+      if (this.At) { s += this.At * Math.sin(TAU * this.tph); this.tph += (f + P.tone) / fs; if (this.tph >= 1) this.tph -= Math.floor(this.tph); }
       if (this.C > 1e-9) { s += this.C * Math.sin(TAU * this.cph); this.cph += 6.27 * inc; if (this.cph >= 1) this.cph -= Math.floor(this.cph); this.C *= dC; }
       this.ph += inc; if (this.ph >= 1) this.ph -= 1; this.A *= dA;
       if (P.hum) { const th = TAU * P.hum * this.n / fs; s += this.A0 * 0.03 * (Math.sin(th) + 0.5 * Math.sin(3 * th + 1) + 0.25 * Math.sin(5 * th + 2) + 0.12 * Math.sin(9 * th + 0.5)); }
@@ -522,6 +756,6 @@ const Cal = {
   }
 };
 
-return { Engine, ForkGen, Cal, Stage1, Stage2, fft, rng, DEF, _peakNu: peakNu, _crlb: crlb };
+return { Engine, ForkGen, Cal, Stage1, Stage2, fft, rng, DEF, _peakNu: peakNu, _crlb: crlb, _findTone: findTone };
 })();
 if (typeof module !== 'undefined') module.exports = FT;

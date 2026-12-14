@@ -65,6 +65,10 @@ button.arm{background:var(--ink);color:var(--bg)}
 .kv div{display:flex;justify-content:space-between;gap:8px;border-top:1px solid color-mix(in srgb,var(--on) 25%,transparent);padding-top:4px;height:28px;overflow:hidden}
 .kv dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .kv dt{white-space:nowrap}
+.kv div.wide{grid-column:1/-1}
+.recrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px}
+.recrow button{min-height:44px;padding:0 14px}
+.recrow .msg{margin:0}
 .cmp{display:grid;gap:8px;margin-top:12px}
 .cmp>div{border:1px solid var(--ln);border-radius:10px;padding:10px 14px;display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:20px 28px;gap:2px 12px;align-items:center;overflow:hidden}
 .cmp>div>span{grid-column:1/-1;color:var(--mut);font-size:14px;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

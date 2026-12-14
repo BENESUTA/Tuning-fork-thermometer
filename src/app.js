@@ -88,12 +88,16 @@ const saveLog = () => { if (LOG.length > 2000) LOG.splice(0, LOG.length - 2000);
 const mine = () => { const id = prof().id; return LOG.filter(e => e.pid === id); };
 
 // ---------- settings ----------
-const SET_IDS = ['s-range', 's-skip', 's-tmax', 's-fc', 's-sus', 'hist-range', 'g-T', 'g-rate', 'g-every', 'g-tau', 'g-snr', 'g-hum', 'c-sT', 'c-n', 'f-fast'];
+const SET_IDS = ['s-range', 's-skip', 's-tmax', 's-fc', 's-sus', 'hist-range', 'g-T', 'g-rate', 'g-every', 'g-tau', 'g-snr', 'g-hum', 'g-am', 'g-tone', 'c-sT', 'c-n', 'f-fast', 'm-rec'];
 { const v = LS.get('fth-set', null); if (v) for (const k of SET_IDS) if (k in v) { const el = $(k); if (el.type === 'checkbox') el.checked = !!v[k]; else el.value = v[k]; } }
 const remember = () => { const v = {}; for (const k of SET_IDS) { const el = $(k); v[k] = el.type === 'checkbox' ? el.checked : el.value; } LS.set('fth-set', v); };
 const S = () => ({ range: $('s-range').value, skip: +$('s-skip').value, Tmax: +$('s-tmax').value, fc2: +$('s-fc').value, sustain: $('s-sus').checked });
 const engOpts = () => { const s = S(), p = prof(); return { fnom: p.fnom, range: s.range === 'auto' ? 3 : +s.range, auto: s.range === 'auto', skip: s.skip, Tmax: s.Tmax, fc2: s.fc2, sustain: s.sustain }; };
-const G = () => ({ fn: prof().fnom, a: prior(prof()).a, b: -0.002 * Math.abs(prior(prof()).a), T: fin(+$('g-T').value) ? +$('g-T').value : 23, rate: +$('g-rate').value, every: +$('g-every').value, tau: +$('g-tau').value, snr: +$('g-snr').value, hum: +$('g-hum').value });
+const G = () => {
+  const [am, amf] = String($('g-am').value || '0').split(',').map(Number), [tone, toneLev] = String($('g-tone').value || '0').split(',').map(Number);
+  return { fn: prof().fnom, a: prior(prof()).a, b: -0.002 * Math.abs(prior(prof()).a), T: fin(+$('g-T').value) ? +$('g-T').value : 23, rate: +$('g-rate').value, every: +$('g-every').value, tau: +$('g-tau').value, snr: +$('g-snr').value, hum: +$('g-hum').value,
+    am: fin(am) ? am : 0, amf: fin(amf) ? amf : 1, tone: fin(tone) ? tone : 0, toneLev: fin(toneLev) ? toneLev : -20 };
+};
 
 // ---------- audio ----------
 let E = null, FSr = 48000, mode = 'gen', running = false, gen = null, fileBuf = null, fileFS = 48000, filePos = 0, timer = null;
@@ -155,15 +159,16 @@ async function start() {
       try {
         const code = "registerProcessor('cap',class extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(2048);this.n=0}process(i){const a=i[0][0];if(a){for(let j=0;j<a.length;j++){this.b[this.n++]=a[j];if(this.n===2048){this.port.postMessage(this.b);this.b=new Float32Array(2048);this.n=0}}}return true}})";
         await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
-        node = new AudioWorkletNode(ctx, 'cap'); node.port.onmessage = e => { if (E) E.push(e.data); };
+        node = new AudioWorkletNode(ctx, 'cap'); node.port.onmessage = e => { if (E) { E.push(e.data); recPush(e.data); } };
       } catch (e) {
         node = ctx.createScriptProcessor(2048, 1, 1);
-        node.onaudioprocess = ev => { if (E) E.push(new Float32Array(ev.inputBuffer.getChannelData(0))); };
+        node.onaudioprocess = ev => { if (E) { const x = new Float32Array(ev.inputBuffer.getChannelData(0)); E.push(x); recPush(x); } };
       }
       src.connect(node); node.connect(mute);
       mic = { stream, ctx, node };
       const track = stream.getAudioTracks()[0];
       say($('mic-msg'), 'mic_on', track && track.label || t('mic_default'), Math.round(ctx.sampleRate));
+      recStart(ctx.sampleRate, track && track.label || '');
       listMics();
     } catch (err) {
       $('d-src').open = true; sc($('mic-msg'), 'msg warn'); say($('mic-msg'), 'mic_err', err && err.message || err);
@@ -175,6 +180,7 @@ async function start() {
 function stop(quiet) {
   if (timer) { clearInterval(timer); clearTimeout(timer); } timer = null;
   if (mic) { mic.stream.getTracks().forEach(x => x.stop()); if (mic.node.port) mic.node.port.onmessage = null; else mic.node.onaudioprocess = null; mic.ctx.close(); mic = null; }
+  recStop();
   if (E && running) { E.flush(); pull(); }
   running = false; setGo(); wake(false); if (!quiet) say($('st'), 'st_stopped');
 }
@@ -223,7 +229,8 @@ function pull() {
   const p = prof();
   for (const r of rs) {
     LOG.push({ at: Math.round(wall0 + r.t * 1000), f: r.f, sf: r.sf, sfs: r.sfs, len: +r.len.toFixed(2), snr: +r.snr.toFixed(1), dr: r.drift, sdr: fin(r.sdrift) ? r.sdrift : null,
-      sys: !!r.sys, step: !!r.step, k: r.k, src: mode, pid: p.id, run: runId, fs: FSr, tT: mode === 'gen' && gen ? +gen.T(r.t).toFixed(4) : null });
+      sys: !!r.sys, step: !!r.step, k: r.k, src: mode, pid: p.id, run: runId, fs: FSr, tT: mode === 'gen' && gen ? +gen.T(r.t).toFixed(4) : null,
+      tdf: r.tone ? +r.tone.df.toFixed(3) : null, tlev: r.tone ? +r.tone.lev.toFixed(1) : null });
   }
   saveLog(); logDirty = histDirty = true; return rs.length;
 }
@@ -233,17 +240,18 @@ const runEntries = () => { const id = prof().id; return LOG.filter(e => e.pid ==
 let logDirty = true, histDirty = true;
 function current() {
   const L = E && E.live, live = !!(L && L.ok && !L.done && E.seg);
-  if (live) return { f: L.f, sf: L.sf, dr: L.drift, sdr: L.sdrift, live: true, at: wall0 + L.t * 1000, t: L.t };
+  if (live) return { f: L.f, sf: L.sf, dr: L.drift, sdr: L.sdrift, live: true, at: wall0 + L.t * 1000, t: L.t, tone: L.tone ? { df: L.tone.df, lev: L.tone.lev } : null };
   const r = runEntries(), e = r[r.length - 1];
-  return e ? { f: e.f, sf: e.sf, dr: e.dr, sdr: e.sdr, live: false, at: e.at, e } : null;
+  return e ? { f: e.f, sf: e.sf, dr: e.dr, sdr: e.sdr, live: false, at: e.at, e, tone: fin(e.tdf) ? { df: e.tdf, lev: e.tlev } : null } : null;
 }
 function readout() {
   const m = model(), cur = current(), st = E ? E.state() : null, p = prof();
   sv($('cal-badge'), m.nominal ? t('cal_none') : t('cal_n', m.n)); sc($('cal-badge'), m.nominal ? 'badge' : 'badge on');
   if (!cur) {
     sv($('tv'), '--'); sv($('mini'), '--'); say($('tsig'), running ? 'r_wait' : 'r_stopped'); sv($('tsig2'), ''); sv($('live-tag'), ''); sv($('fv'), '--'); sv($('fsig'), '');
-    say($('dT'), p.base ? 'dT_none' : 'dT_nobase'); sv($('k-drift'), '-'); sv($('k-sens'), '-'); $('base-set').disabled = true;
+    say($('dT'), p.base ? 'dT_none' : 'dT_nobase'); sv($('k-drift'), '-'); sv($('k-sens'), '-'); sv($('k-tone'), '-'); $('base-set').disabled = true;
   } else {
+    sv($('k-tone'), cur.tone ? t('kt', sg(cur.tone.df, 2), sg(cur.tone.lev, 0)) : t('kt_none'));
     const r = Tof(cur.f, cur.sf), d = decT(r.sT);
     sv($('tv'), fx(r.T, d)); sv($('mini'), fx(r.T, d));
     $('tsig')._say = null; sv($('tsig'), t('r_pm', sig(r.sT))); sv($('tsig2'), t('r_pm2', sig(r.sTm), sig(r.sTc))); sv($('live-tag'), cur.live ? t('r_live') : '');
@@ -254,7 +262,9 @@ function readout() {
     sv($('k-sens'), t('sens', fx(r.slope, 5), fx(r.ppmK, 1)));
     $('base-set').disabled = false;
   }
+  const steady = running && E && E.live && E.live.steady && !E.live.done && E.seg;
   if (!st || !running) sv($('k-strike'), '-');
+  else if (steady) sv($('k-strike'), t('ks_steady'));
   else if (!st.locked) sv($('k-strike'), t('ks_search'));
   else if (!st.seg) sv($('k-strike'), t('ks_idle'));
   else if (st.seg.skipLeft > 0) sv($('k-strike'), t('ks_settle', st.seg.skipLeft.toFixed(1)));
@@ -273,8 +283,10 @@ function readout() {
     if (!st.locked) { const [lo, hi] = E.range(); say($('st'), E.o.auto ? 'st_search_auto' : 'st_search', lo.toFixed(0), hi.toFixed(0)); }
     else if (!st.seg) say($('st'), 'st_idle', st.f.toFixed(2));
     else if (st.seg.skipLeft > 0) say($('st'), 'st_settle');
+    else if (steady) say($('st'), 'st_steady');
     else say($('st'), 'st_meas', st.seg.inBlock.toFixed(1));
   }
+  if (rec) sv($('rec-info'), t('rec_on', mmss(rec.n / rec.fs)) + (rec.full ? ' · ' + t('rec_full') : ''));
 }
 $('base-set').addEventListener('click', () => { const cur = current(); if (!cur) return; prof().base = { f: cur.f, at: Date.now() }; saveDB(); readout(); });
 
@@ -366,8 +378,50 @@ function download(name, mime, text) {
   const a = document.createElement('a'), url = URL.createObjectURL(new Blob([text], { type: mime }));
   a.href = url; a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 1000);
 }
-const stamp = () => { const d = new Date(); return d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + '-' + pad2(d.getHours()) + pad2(d.getMinutes()); };
+const stamp = (d = new Date()) => d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + '-' + pad2(d.getHours()) + pad2(d.getMinutes());
 const fileSafe = s => String(s).replace(/[^\p{L}\p{N} ._-]+/gu, '').trim().replace(/\s+/g, '-') || 'fork';
+// ---------- recording the microphone (16-bit WAV, as the engine hears it) ----------
+// For checking a real fork and as test material: test/recording.js measures such a file, and test/recordings/ keeps them.
+const REC_MAX = 900; // s
+let rec = null, recLast = null;
+const mmss = s => Math.floor(s / 60) + ':' + pad2(Math.floor(s % 60));
+function recStart(fs, mic) {
+  rec = $('m-rec').checked ? { fs, mic, at: Date.now(), chunks: [], n: 0, full: false, p: prof(), o: engOpts() } : null;
+  recShow();
+}
+function recPush(x) {
+  if (!rec || rec.full) return;
+  const k = Math.min(x.length, Math.round(REC_MAX * rec.fs) - rec.n); if (k < x.length) rec.full = true; if (k <= 0) return;
+  const a = new Int16Array(k); for (let i = 0; i < k; i++) { const v = x[i] < -1 ? -1 : x[i] > 1 ? 1 : x[i]; a[i] = Math.round(v < 0 ? v * 32768 : v * 32767); }
+  rec.chunks.push(a); rec.n += k;
+}
+function recStop() { if (rec && rec.n > 0) recLast = rec; rec = null; recShow(); }
+function recShow() {
+  const r = rec || recLast; $('rec-row').classList.toggle('hide', !r); if (!r) return;
+  $('rec-save').disabled = !!rec;
+  if (!rec) sv($('rec-info'), t('rec_info', mmss(r.n / r.fs), (2 * r.n / 1048576).toFixed(1)));
+}
+function wavBlob(r) {
+  const meta = { app: 'tuning-fork-thermometer', fork: r.p.name, fnom: r.p.fnom, material: r.p.mat, a: prior(r.p).a, mic: r.mic, fs: r.fs, start: new Date(r.at).toISOString(),
+    settings: { range: r.o.auto ? 'auto' : r.o.range, skip: r.o.skip, Tmax: r.o.Tmax, fc2: r.o.fc2, sustain: r.o.sustain } };
+  const txt = JSON.stringify(meta).replace(/[\u007f-\uffff]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+  const sub = (id, str) => { const n = str.length + 1, pad = n & 1, b = new Uint8Array(8 + n + pad), v = new DataView(b.buffer);
+    for (let i = 0; i < 4; i++) b[i] = id.charCodeAt(i); v.setUint32(4, n, true); for (let i = 0; i < str.length; i++) b[8 + i] = str.charCodeAt(i) & 127; return b; };
+  const parts = [sub('ICMT', txt), sub('ISFT', 'Tuning-Fork Thermometer'), sub('INAM', 'Tuning fork recording')], il = parts.reduce((a, b) => a + b.length, 0);
+  const h = new DataView(new ArrayBuffer(44 + 12 + il)), w4 = (o, s) => { for (let i = 0; i < 4; i++) h.setUint8(o + i, s.charCodeAt(i)); }, data = 2 * r.n;
+  w4(0, 'RIFF'); h.setUint32(4, 4 + 24 + 12 + il + 8 + data, true); w4(8, 'WAVE');
+  w4(12, 'fmt '); h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, 1, true); h.setUint32(24, r.fs, true); h.setUint32(28, 2 * r.fs, true); h.setUint16(32, 2, true); h.setUint16(34, 16, true);
+  w4(36, 'LIST'); h.setUint32(40, 4 + il, true); w4(44, 'INFO');
+  let o = 48; for (const b of parts) { for (let i = 0; i < b.length; i++) h.setUint8(o + i, b[i]); o += b.length; }
+  w4(o, 'data'); h.setUint32(o + 4, data, true);
+  return new Blob([h.buffer].concat(r.chunks), { type: 'audio/wav' });
+}
+$('rec-save').addEventListener('click', () => {
+  const r = recLast; if (!r) return;
+  const name = 'fork-' + fileSafe(r.p.name) + '-' + stamp(new Date(r.at)) + '-' + Math.round(r.fs / 1000) + 'k.wav', a = document.createElement('a'), url = URL.createObjectURL(wavBlob(r));
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 4000);
+  sv($('rec-info'), t('rec_saved', name));
+});
 $('p-export').addEventListener('click', () => { download('tuning-fork-thermometer-' + stamp() + '.json', 'application/json', JSON.stringify({ app: 'tuning-fork-thermometer', v: 1, list: DB.list }, null, 1)); sc($('p-msg'), 'msg okm'); say($('p-msg'), 'p_exported'); });
 $('p-import').addEventListener('click', () => $('p-file').click());
 $('p-file').addEventListener('change', async () => {
@@ -385,7 +439,8 @@ $('p-file').addEventListener('change', async () => {
 for (const id of ['s-range', 's-skip', 's-tmax', 's-fc', 's-sus']) $(id).addEventListener('change', () => { remember(); if (E) { pull(); E.set(engOpts()); } });
 const snrLabel = () => sv($('g-snr-v'), $('g-snr').value + ' dB');
 snrLabel();
-for (const id of ['g-T', 'g-rate', 'g-every', 'g-tau', 'g-snr', 'g-hum']) $(id).addEventListener(id === 'g-snr' ? 'input' : 'change', () => { snrLabel(); remember(); if (gen) { const g = G(); gen.set({ T: g.T, rate: g.rate, every: g.every, tau: g.tau, snr: g.snr, hum: g.hum }); } });
+for (const id of ['g-T', 'g-rate', 'g-every', 'g-tau', 'g-snr', 'g-hum', 'g-am', 'g-tone']) $(id).addEventListener(id === 'g-snr' ? 'input' : 'change', () => { snrLabel(); remember(); if (gen) { const g = G(); gen.set({ T: g.T, rate: g.rate, every: g.every, tau: g.tau, snr: g.snr, hum: g.hum, am: g.am, amf: g.amf, tone: g.tone, toneLev: g.toneLev }); } });
+$('m-rec').addEventListener('change', remember);
 for (const id of ['c-sT', 'c-n', 'hist-range', 'f-fast']) $(id).addEventListener('change', () => { remember(); histDirty = true; });
 $('g-mon').addEventListener('change', () => { if ($('g-mon').checked) audio(); });
 $('f-mon').addEventListener('change', () => { if ($('f-mon').checked) audio(); });
@@ -400,17 +455,18 @@ function renderLog() {
     if (e.k) notes.push(t('n_k', e.k));
     if (e.step) notes.push(t('n_step')); else if (e.sys && fin(e.dr) && x.slope) notes.push(t('n_drift', sg(e.dr / x.slope * 60, 2)));
     if (e.snr < 20) notes.push(t('n_weak'));
+    if (fin(e.tdf)) notes.push(t('n_tone', sg(e.tdf, 2)));
     rows.push(`<tr><td>${hms(e.at)}</td><td>${fx(x.T, decT(x.sT))}</td><td>${sig(x.sT)}</td><td>${e.f.toFixed(decF(e.sf))}</td><td>${sig(e.sf)}</td><td>${e.len.toFixed(1)}</td><td>${Math.round(e.snr)}</td><td class="note">${esc(notes.join(' · '))}</td></tr>`);
   }
   tb.innerHTML = rows.join('');
 }
 $('log-csv').addEventListener('click', () => {
   const p = prof(), m = model(), r = mine();
-  const head = ['time', 'fork', 'f_Hz', 'sf_Hz', 'sf_stat_Hz', 'T_C', 'sT_K', 'sT_meas_K', 'sT_cal_K', 'length_s', 'snr_dB', 'drift_Hz_per_s', 'drift_sigma', 'drift_flag', 'part', 'source', 'sample_rate', 'true_T_C'];
+  const head = ['time', 'fork', 'f_Hz', 'sf_Hz', 'sf_stat_Hz', 'T_C', 'sT_K', 'sT_meas_K', 'sT_cal_K', 'length_s', 'snr_dB', 'drift_Hz_per_s', 'drift_sigma', 'drift_flag', 'part', 'source', 'sample_rate', 'true_T_C', 'tone_offset_Hz', 'tone_level_dB'];
   const q = s => /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
   const lines = [head.join(',')].concat(r.map(e => { const x = FT.Cal.T(m, e.f, e.sf);
     return [new Date(e.at).toISOString(), q(p.name), e.f.toFixed(9), e.sf.toExponential(4), fin(e.sfs) ? e.sfs.toExponential(4) : '', x.T.toFixed(5), x.sT.toExponential(3), x.sTm.toExponential(3), x.sTc.toExponential(3),
-      e.len, e.snr, fin(e.dr) ? e.dr.toExponential(4) : '', fin(e.sdr) ? e.sdr.toExponential(3) : '', e.sys ? 1 : 0, e.k || 0, e.src, e.fs || '', fin(e.tT) ? e.tT : ''].join(','); }));
+      e.len, e.snr, fin(e.dr) ? e.dr.toExponential(4) : '', fin(e.sdr) ? e.sdr.toExponential(3) : '', e.sys ? 1 : 0, e.k || 0, e.src, e.fs || '', fin(e.tT) ? e.tT : '', fin(e.tdf) ? e.tdf : '', fin(e.tlev) ? e.tlev : ''].join(','); }));
   download('fork-' + fileSafe(p.name) + '-' + stamp() + '.csv', 'text/csv', '﻿' + lines.join('\r\n') + '\r\n');
 });
 $('log-clear').addEventListener('click', () => {
